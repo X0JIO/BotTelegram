@@ -55,7 +55,14 @@
     .range-switch { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
     .range-btn { padding: 8px 11px; border: 0; border-radius: 10px; color: #82908a; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .range-btn.active { color: #fff; background: var(--green); box-shadow: 0 3px 9px rgba(22,61,52,.17); }
-    .charts { display: grid; grid-template-columns: 1.25fr .75fr; gap: 14px; }
+    .period-tools { display: grid; justify-items: end; gap: 8px; }
+    .custom-range { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+    .custom-range[hidden] { display: none; }
+    .date-field { display: grid; gap: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
+    .date-field input { min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #fff; font: inherit; font-size: 11px; }
+    .period-summary { min-height: 16px; margin: -4px 3px 8px; color: var(--muted); font-size: 11px; }
+    .range-error { flex-basis: 100%; color: #b84f4c; font-size: 10px; }
+    .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .stats-details { margin: 20px 0 0; }
     .stats-details > summary { width: fit-content; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--green); background: var(--paper); font-size: 12px; font-weight: 700; cursor: pointer; list-style: none; }
     .stats-details > summary::-webkit-details-marker { display: none; }
@@ -67,8 +74,8 @@
     .panel-title { margin: 0; font-size: 14px; font-weight: 740; }
     .panel-note { margin-top: 5px; color: var(--muted); font-size: 11px; }
     .tiny-badge { padding: 6px 9px; border-radius: 9px; color: var(--green-2); background: #eff6ec; font-size: 10px; font-weight: 700; white-space: nowrap; }
-    .day-chart { display: flex; align-items: end; gap: 9px; min-height: 138px; padding-top: 12px; border-bottom: 1px solid var(--line); }
-    .day-column { display: flex; flex: 1; min-width: 0; height: 126px; flex-direction: column; align-items: center; justify-content: end; gap: 8px; }
+    .day-chart { display: flex; align-items: end; gap: 9px; min-height: 160px; padding-top: 12px; border-bottom: 1px solid var(--line); }
+    .day-column { display: flex; flex: 1; min-width: 0; height: 146px; flex-direction: column; align-items: center; justify-content: end; gap: 8px; }
     .day-count { color: var(--green); font-size: 10px; font-weight: 750; }
     .day-bar { width: min(30px, 70%); min-height: 4px; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, #9ccc72, #28594d); transition: height .25s ease; }
     .day-label { width: 100%; overflow: hidden; color: #8d9892; font-size: 9px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
@@ -78,6 +85,16 @@
     .hour-track { height: 8px; overflow: hidden; border-radius: 20px; background: #eef1ed; }
     .hour-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a4cf78, #28594d); }
     .hour-value { color: #8b9690; font-size: 10px; text-align: right; }
+    .priority-list { display: grid; gap: 13px; }
+    .priority-row { display: grid; grid-template-columns: minmax(76px, auto) 1fr 28px; align-items: center; gap: 10px; }
+    .priority-label { color: #697871; font-size: 11px; font-weight: 650; }
+    .priority-track { height: 9px; overflow: hidden; border-radius: 20px; background: #eef1ed; }
+    .priority-fill { height: 100%; border-radius: inherit; transition: width .25s ease; }
+    .priority-fill.normal { background: linear-gradient(90deg, #a4cf78, #28594d); }
+    .priority-fill.important { background: linear-gradient(90deg, #ffd080, #dd8d38); }
+    .priority-fill.urgent { background: linear-gradient(90deg, #f5a29b, #c9534e); }
+    .priority-value { color: #8b9690; font-size: 10px; text-align: right; }
+    .stats-legend { margin-top: 12px; color: var(--muted); font-size: 10px; line-height: 1.5; }
     .bookings-head { align-items: center; margin-top: 28px; }
     .bookings-tools { display: flex; align-items: center; gap: 9px; }
     .search { width: min(265px, 42vw); height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 13px; outline: none; color: var(--ink); background: var(--paper); font-size: 12px; }
@@ -146,8 +163,12 @@
       .metric-value { font-size: 27px; }
       .charts { grid-template-columns: 1fr; }
       .section-row { align-items: flex-start; flex-direction: column; }
+      .period-tools { width: 100%; justify-items: stretch; }
       .range-switch { max-width: 100%; }
       .range-btn { padding: 8px 10px; }
+      .custom-range { justify-content: stretch; }
+      .date-field { flex: 1 1 120px; }
+      .date-field input { width: 100%; }
       .bookings-head { flex-direction: column; align-items: stretch; }
       .bookings-tools { width: 100%; }
       .search { flex: 1; width: 100%; min-width: 0; }
@@ -190,21 +211,31 @@
     </section>
 
     <section class="metrics" id="metrics" aria-label="Основные показатели">
-      <article class="metric"><div class="metric-head">Записей за период <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:58px"></div><div class="metric-sub">Брони и закрытые часы</div></article>
-      <article class="metric"><div class="metric-head">Занятых дней <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:42px"></div><div class="metric-sub">Дни с записями</div></article>
-      <article class="metric"><div class="metric-head">Клиентских броней <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:48px"></div><div class="metric-sub">Записи клиентов</div></article>
-      <article class="metric"><div class="metric-head">Закрыто администратором <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:38px"></div><div class="metric-sub">Недоступные часы</div></article>
+      <article class="metric"><div class="metric-head">Записи клиентов <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:58px"></div><div class="metric-sub">Соседние часы объединены в интервалы</div></article>
+      <article class="metric"><div class="metric-head">Занято часов <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:42px"></div><div class="metric-sub">Брони и блокировки</div></article>
+      <article class="metric"><div class="metric-head">Клиенты <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:48px"></div><div class="metric-sub">Уникальные пользователи</div></article>
+      <article class="metric"><div class="metric-head">Блокировки <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:38px"></div><div class="metric-sub">Закрытые администратором часы</div></article>
     </section>
 
     <div id="content" hidden>
       <section class="section-row">
-        <h2 class="section-title">Показать период</h2>
-        <div class="range-switch" role="group" aria-label="Период отчёта">
-          <button class="range-btn active" data-range="all">Все даты</button>
-          <button class="range-btn" data-range="30">30 дней</button>
-          <button class="range-btn" data-range="month">Этот месяц</button>
+        <h2 class="section-title">Период отчёта</h2>
+        <div class="period-tools">
+          <div class="range-switch" role="group" aria-label="Период отчёта">
+            <button class="range-btn active" data-range="all">Все даты</button>
+            <button class="range-btn" data-range="30">30 дней</button>
+            <button class="range-btn" data-range="month">Этот месяц</button>
+            <button class="range-btn" data-range="custom" aria-expanded="false" aria-controls="custom-range">Даты</button>
+          </div>
+          <div class="custom-range" id="custom-range" hidden>
+            <label class="date-field">С даты<input id="range-from" type="date"></label>
+            <label class="date-field">По дату<input id="range-to" type="date"></label>
+            <button class="export-button" id="apply-range" type="button">Показать</button>
+            <div class="range-error" id="range-error" role="status" hidden></div>
+          </div>
         </div>
       </section>
+      <div class="period-summary" id="period-summary" aria-live="polite"></div>
 
       <section class="section-row bookings-head">
         <h2 class="section-title">Записи по дням</h2>
@@ -224,12 +255,21 @@
         <summary>Показать графики и статистику</summary>
       <section class="charts">
         <article class="panel">
-          <div class="panel-head"><div><h3 class="panel-title">Брони по дням</h3><div class="panel-note" id="day-note">Динамика записей</div></div><span class="tiny-badge" id="day-badge">0 дней</span></div>
+          <div class="panel-head"><div><h3 class="panel-title">Загрузка по датам</h3><div class="panel-note" id="day-note">Часы занятости за выбранный период</div></div><span class="tiny-badge" id="day-badge">0 дней</span></div>
           <div class="day-chart" id="day-chart"></div>
         </article>
         <article class="panel">
-          <div class="panel-head"><div><h3 class="panel-title">Популярное время</h3><div class="panel-note">Записи по часам</div></div><span class="tiny-badge">Слоты</span></div>
+          <div class="panel-head"><div><h3 class="panel-title">Спрос по времени</h3><div class="panel-note">Сколько часов занято на каждый час начала</div></div><span class="tiny-badge">Часы</span></div>
           <div class="hour-list" id="hour-list"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><h3 class="panel-title">Загрузка по дням недели</h3><div class="panel-note">В какие дни чаще бронируют</div></div><span class="tiny-badge">Пн — Вс</span></div>
+          <div class="hour-list" id="weekday-list"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><h3 class="panel-title">Важность записей</h3><div class="panel-note">Распределение занятых часов</div></div><span class="tiny-badge">Часы</span></div>
+          <div class="priority-list" id="priority-list"></div>
+          <div class="stats-legend">Срочные и важные отметки помогают быстро оценить приоритеты расписания.</div>
         </article>
       </section>
       </details>
@@ -258,7 +298,7 @@
   <script>
     (() => {
       const tg = window.Telegram?.WebApp;
-      const state = { data: null, range: "all", search: "", importantOnly: false, shownDays: 30, editing: null };
+      const state = { data: null, range: "all", fromDate: "", toDate: "", search: "", importantOnly: false, shownDays: 30, editing: null };
       const $ = (selector) => document.querySelector(selector);
       const escapeCSV = (value) => {
         let text = value == null ? "" : String(value);
@@ -273,6 +313,7 @@
         weekday: "long", day: "numeric", month: "long", year: "numeric"
       });
       const safeText = (value) => value == null ? "" : String(value);
+      const isoDate = (value) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 
       if (tg) {
         tg.ready();
@@ -335,6 +376,7 @@
           let inRange = true;
           if (state.range === "30") inRange = selected >= today && selected < limit;
           if (state.range === "month") inRange = selected >= monthStart && selected < monthEnd;
+          if (state.range === "custom") inRange = Boolean(state.fromDate && state.toDate && item.date >= state.fromDate && item.date <= state.toDate);
           if (!inRange) return false;
           if (state.importantOnly && item.importance === "обычная") return false;
           if (!state.search) return true;
@@ -344,19 +386,36 @@
       }
 
       function renderMetrics(bookings) {
-        const days = new Set(bookings.map((item) => item.date));
-        const customers = new Set(bookings.filter((item) => item.kind !== "block").map((item) => item.user_id)).size;
-        const blocks = bookings.length - customers;
-        const values = [bookings.length, days.size, customers, blocks];
+        const intervals = groupedIntervals(bookings);
+        const clientIntervals = intervals.filter((item) => item.kind !== "block");
+        const customers = new Set(bookings.filter((item) => item.kind !== "block" && item.user_id != null).map((item) => item.user_id)).size;
+        const values = [clientIntervals.length, bookings.length, customers, bookings.filter((item) => item.kind === "block").length];
         const cards = $("#metrics").children;
         [...cards].forEach((card, index) => {
           const value = card.querySelector(".metric-value");
           value.classList.remove("skeleton"); value.removeAttribute("style");
           value.textContent = new Intl.NumberFormat("ru-RU").format(values[index]);
         });
-        $("#hero-count").textContent = `${bookings.length} ${plural(bookings.length, ["запись в выбранном периоде", "записи в выбранном периоде", "записей в выбранном периоде"])}`;
+        $("#hero-count").textContent = `${clientIntervals.length} ${plural(clientIntervals.length, ["запись", "записи", "записей"])} · ${bookings.length} ч занято`;
         $("#report-date").textContent = `ОБНОВЛЕНО ${new Date(state.data.generated_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
-        $("#footer").textContent = `Показаны ${bookings.length} записей за выбранный период. Обновлено: ${new Date(state.data.generated_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`;
+        $("#period-summary").textContent = `Период: ${periodLabel()}${state.importantOnly ? " · только важные" : ""}${state.search ? " · с учётом поиска" : ""}`;
+        $("#footer").textContent = `Клиентских интервалов: ${clientIntervals.length} · Занято часов: ${bookings.length} · Обновлено: ${new Date(state.data.generated_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`;
+      }
+
+      function periodLabel() {
+        if (state.range === "30") return "следующие 30 дней";
+        if (state.range === "month") return new Date().toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+        if (state.range === "custom" && state.fromDate && state.toDate) return `${dateLabel(state.fromDate)} — ${dateLabel(state.toDate)}`;
+        return "все будущие даты";
+      }
+
+      function groupedIntervals(bookings) {
+        const byDay = new Map();
+        bookings.forEach((item) => {
+          if (!byDay.has(item.date)) byDay.set(item.date, []);
+          byDay.get(item.date).push(item);
+        });
+        return [...byDay.values()].flatMap((items) => groupConsecutiveBookings(items));
       }
 
       function plural(value, forms) {
@@ -369,9 +428,14 @@
 
       function renderCharts(bookings) {
         const days = new Map(); const hours = new Map();
+        const weekdays = new Array(7).fill(0);
+        const priorities = new Map([["обычная", 0], ["важная", 0], ["срочная", 0]]);
+        const weekdayLabels = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
         bookings.forEach((item) => {
           days.set(item.date, (days.get(item.date) || 0) + 1);
           hours.set(item.time, (hours.get(item.time) || 0) + 1);
+          weekdays[parseLocalDate(item.date).getDay()] += 1;
+          priorities.set(item.importance, (priorities.get(item.importance) || 0) + 1);
         });
         const dayEntries = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-8);
         const maxDay = Math.max(1, ...dayEntries.map(([, count]) => count));
@@ -381,12 +445,12 @@
         } else dayEntries.forEach(([day, count]) => {
           const column = document.createElement("div"); column.className = "day-column";
           const number = document.createElement("span"); number.className = "day-count"; number.textContent = count;
-          const bar = document.createElement("div"); bar.className = "day-bar"; bar.style.height = `${Math.max(7, count / maxDay * 84)}px`;
+          const bar = document.createElement("div"); bar.className = "day-bar"; bar.style.height = `${Math.max(7, count / maxDay * 98)}px`; bar.title = `${count} ч занято`;
           const label = document.createElement("span"); label.className = "day-label"; label.textContent = dateLabel(day, false);
           column.append(number, bar, label); dayChart.append(column);
         });
-        $("#day-badge").textContent = `${days.size} ${plural(days.size, ["день", "дня", "дней"])}`;
-        $("#day-note").textContent = state.range === "all" ? "Последние дни с активными бронями" : "Записи за выбранный период";
+        $("#day-badge").textContent = days.size > dayEntries.length ? `${dayEntries.length} из ${days.size} дат` : `${days.size} ${plural(days.size, ["день", "дня", "дней"])}`;
+        $("#day-note").textContent = days.size > dayEntries.length ? "Последние даты периода · столбец = занятые часы" : "Столбец показывает занятые часы";
 
         const hourList = $("#hour-list"); hourList.replaceChildren();
         const hourEntries = [...hours.entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -401,12 +465,52 @@
           const amount = document.createElement("span"); amount.className = "hour-value"; amount.textContent = count;
           row.append(label, track, amount); hourList.append(row);
         });
+
+        renderHorizontalBars("#weekday-list", weekdayLabels.map((label, day) => [label, weekdays[day]]), Math.max(1, ...weekdays));
+        renderPriorityBars(priorities);
+      }
+
+      function renderHorizontalBars(selector, entries, maxValue) {
+        const list = $(selector); list.replaceChildren();
+        if (!entries.some(([, count]) => count > 0)) {
+          const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = "Нет записей за этот период."; list.append(empty); return;
+        }
+        entries.forEach(([label, count]) => {
+          const row = document.createElement("div"); row.className = "hour-row";
+          const title = document.createElement("span"); title.className = "hour-label"; title.textContent = label;
+          const track = document.createElement("div"); track.className = "hour-track";
+          const fill = document.createElement("div"); fill.className = "hour-fill"; fill.style.width = `${count ? Math.max(4, count / maxValue * 100) : 0}%`; track.append(fill);
+          const value = document.createElement("span"); value.className = "hour-value"; value.textContent = count;
+          row.append(title, track, value); list.append(row);
+        });
+      }
+
+      function renderPriorityBars(priorities) {
+        const list = $("#priority-list"); list.replaceChildren();
+        const entries = [
+          ["Обычные", priorities.get("обычная") || 0, "normal"],
+          ["Важные", priorities.get("важная") || 0, "important"],
+          ["Срочные", priorities.get("срочная") || 0, "urgent"]
+        ];
+        const maxValue = Math.max(1, ...entries.map(([, count]) => count));
+        if (!entries.some(([, count]) => count > 0)) {
+          const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = "Нет записей за этот период."; list.append(empty); return;
+        }
+        entries.forEach(([label, count, tone]) => {
+          const row = document.createElement("div"); row.className = "priority-row";
+          const title = document.createElement("span"); title.className = "priority-label"; title.textContent = label;
+          const track = document.createElement("div"); track.className = "priority-track";
+          const fill = document.createElement("div"); fill.className = `priority-fill ${tone}`; fill.style.width = `${count ? Math.max(4, count / maxValue * 100) : 0}%`; track.append(fill);
+          const value = document.createElement("span"); value.className = "priority-value"; value.textContent = count;
+          row.append(title, track, value); list.append(row);
+        });
       }
 
       function renderBookings(bookings) {
         const list = $("#booking-list"); list.replaceChildren();
         const dayCount = new Set(bookings.map((item) => item.date)).size;
-        $("#list-meta").textContent = `${bookings.length} ${plural(bookings.length, ["запись", "записи", "записей"])} · ${dayCount} ${plural(dayCount, ["день", "дня", "дней"])}`;
+        const intervalCount = groupedIntervals(bookings).length;
+        $("#list-meta").textContent = `${intervalCount} ${plural(intervalCount, ["интервал", "интервала", "интервалов"])} · ${bookings.length} ч · ${dayCount} ${plural(dayCount, ["день", "дня", "дней"])}`;
         if (!bookings.length) {
           const empty = document.createElement("div"); empty.className = "empty";
           const icon = document.createElement("div"); icon.className = "empty-symbol"; icon.textContent = "✳";
@@ -577,10 +681,39 @@
         finally { submit.disabled = false; }
       });
       document.querySelectorAll(".range-btn").forEach((button) => button.addEventListener("click", () => {
-        state.range = button.dataset.range; state.shownDays = 30;
+        if (button.dataset.range === "custom") {
+          const today = new Date();
+          const defaultEnd = new Date(today); defaultEnd.setDate(defaultEnd.getDate() + 30);
+          $("#range-from").value = state.fromDate || isoDate(today);
+          $("#range-to").value = state.toDate || isoDate(defaultEnd);
+          $("#custom-range").hidden = false;
+          button.setAttribute("aria-expanded", "true");
+          state.range = "custom";
+          state.fromDate = $("#range-from").value;
+          state.toDate = $("#range-to").value;
+        } else {
+          state.range = button.dataset.range;
+          $("#custom-range").hidden = true;
+          $("[data-range='custom']").setAttribute("aria-expanded", "false");
+        }
+        $("#range-error").hidden = true;
+        state.shownDays = 30;
         document.querySelectorAll(".range-btn").forEach((item) => item.classList.toggle("active", item === button));
         render();
       }));
+      $("#apply-range").addEventListener("click", () => {
+        const fromDate = $("#range-from").value;
+        const toDate = $("#range-to").value;
+        if (!fromDate || !toDate || fromDate > toDate) {
+          $("#range-error").textContent = "Укажите обе даты. Дата окончания должна быть не раньше начала.";
+          $("#range-error").hidden = false;
+          return;
+        }
+        state.range = "custom"; state.fromDate = fromDate; state.toDate = toDate; state.shownDays = 30;
+        $("#range-error").hidden = true;
+        document.querySelectorAll(".range-btn").forEach((item) => item.classList.toggle("active", item.dataset.range === "custom"));
+        render();
+      });
       load();
     })();
   </script>
