@@ -70,7 +70,7 @@ KEYBOARD_SET_USER_IDS: set[int] = set()
 
 
 def working_hours_for(day: date) -> tuple[str, ...]:
-    """Будни начинаются с 10:00; в выходные доступны часы с 09:00 до 23:00."""
+    """В будни доступны 18:00–23:00, в выходные — 09:00–23:00."""
     return WEEKEND_WORKING_HOURS if day.weekday() >= 5 else WEEKDAY_WORKING_HOURS
 
 
@@ -464,7 +464,7 @@ def validate_miniapp_init_data(init_data: str) -> Optional[int]:
 
 
 def get_miniapp_report_data() -> dict[str, object]:
-    """Возвращает только будущие занятые слоты для админской сводки."""
+    """Возвращает занятые слоты с отметкой, прошла ли дата и время записи."""
     connection = connect_db()
     try:
         rows = connection.execute(
@@ -486,8 +486,9 @@ def get_miniapp_report_data() -> dict[str, object]:
     report_now = datetime.now(APP_TIMEZONE).replace(tzinfo=None)
     for row in rows:
         selected_day = date.fromisoformat(row["slot_date"])
-        if datetime.combine(selected_day, time.fromisoformat(row["slot_time"])) < report_now:
-            continue
+        is_past = datetime.combine(
+            selected_day, time.fromisoformat(row["slot_time"])
+        ) < report_now
         user_id = int(row["booked_by"])
         is_block = user_id < 0
         if not is_block:
@@ -507,6 +508,7 @@ def get_miniapp_report_data() -> dict[str, object]:
             "username": row["booked_username"] or "",
             "user_id": user_id if not is_block else None,
             "booked_at": row["booked_at"] or "",
+            "past": is_past,
         })
 
     return {
@@ -558,21 +560,140 @@ async def miniapp_report_api(request: web.Request) -> web.Response:
     return response
 
 
-def update_miniapp_bookings(slot_ids: list[int], description: str, importance: str) -> bool:
+def update_miniapp_bookings(
+    slot_ids: list[int],
+    description: str,
+    importance: str,
+    new_date: Optional[date] = None,
+    new_time: Optional[time] = None,
+) -> tuple[bool, str]:
+    """Атомарно редактирует запись и при необходимости переносит весь интервал."""
     connection = connect_db()
     try:
         connection.execute("BEGIN IMMEDIATE")
         placeholders = ", ".join("?" for _ in slot_ids)
-        changed = connection.execute(
-            f"""UPDATE slots SET description = ?, importance = ?
-                WHERE id IN ({placeholders}) AND booked_by IS NOT NULL""",
-            (description, importance, *slot_ids),
-        ).rowcount
-        if changed != len(slot_ids):
+        source_rows = connection.execute(
+            f"""SELECT id, slot_date, slot_time, booked_by, booked_name, booked_username
+                FROM slots WHERE id IN ({placeholders}) AND booked_by IS NOT NULL
+                ORDER BY slot_date, slot_time""",
+            slot_ids,
+        ).fetchall()
+        if len(source_rows) != len(slot_ids):
             connection.rollback()
-            return False
+            return False, "missing"
+
+        source_day = source_rows[0]["slot_date"]
+        booked_by = source_rows[0]["booked_by"]
+        source_times = [row["slot_time"] for row in source_rows]
+        if any(row["slot_date"] != source_day or row["booked_by"] != booked_by for row in source_rows):
+            connection.rollback()
+            return False, "invalid_group"
+        if any(
+            (int(right[:2]) * 60 + int(right[3:]))
+            - (int(left[:2]) * 60 + int(left[3:])) != 60
+            for left, right in zip(source_times, source_times[1:])
+        ):
+            connection.rollback()
+            return False, "invalid_group"
+
+        target_day = new_date or date.fromisoformat(source_day)
+        target_start = new_time or time.fromisoformat(source_times[0])
+        if target_start.minute or target_start.second or target_start.microsecond:
+            connection.rollback()
+            return False, "invalid_schedule"
+        start_minutes = target_start.hour * 60
+        target_times = [
+            f"{(start_minutes + offset * 60) // 60:02d}:{(start_minutes + offset * 60) % 60:02d}"
+            for offset in range(len(source_rows))
+        ]
+        if start_minutes + len(source_rows) * 60 > 24 * 60:
+            connection.rollback()
+            return False, "invalid_schedule"
+        same_location = (
+            target_day.isoformat() == source_day and target_times == source_times
+        )
+        if same_location:
+            changed = connection.execute(
+                f"""UPDATE slots SET description = ?, importance = ?
+                    WHERE id IN ({placeholders}) AND booked_by IS NOT NULL""",
+                (description, importance, *slot_ids),
+            ).rowcount
+            if changed != len(slot_ids):
+                connection.rollback()
+                return False, "missing"
+            connection.commit()
+            return True, "ok"
+        if any(value not in working_hours_for(target_day) for value in target_times):
+            connection.rollback()
+            return False, "invalid_schedule"
+
+        # Историческую дату тоже можно выбрать: при необходимости создаём
+        # в ней только целевые часы, но лишь внутри установленного расписания.
+        connection.executemany(
+            "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)",
+            ((target_day.isoformat(), value) for value in target_times),
+        )
+        target_placeholders = ", ".join("?" for _ in target_times)
+        target_rows = connection.execute(
+            f"""SELECT id, slot_time, booked_by FROM slots
+                WHERE slot_date = ? AND slot_time IN ({target_placeholders})
+                ORDER BY slot_time""",
+            (target_day.isoformat(), *target_times),
+        ).fetchall()
+        source_id_set = set(slot_ids)
+        if len(target_rows) != len(target_times):
+            connection.rollback()
+            return False, "invalid_schedule"
+        if any(
+            row["booked_by"] is not None and row["id"] not in source_id_set
+            for row in target_rows
+        ):
+            connection.rollback()
+            return False, "occupied"
+
+        old_bookings = connection.execute(
+            f"""SELECT slot_id, user_id, booked_at FROM bookings
+                WHERE slot_id IN ({placeholders})""",
+            slot_ids,
+        ).fetchall()
+        old_bookings_by_slot = {row["slot_id"]: row for row in old_bookings}
+        first = source_rows[0]
+        connection.execute(
+            f"""UPDATE slots SET booked_by = NULL, description = NULL,
+                      importance = 'обычная', booked_name = NULL, booked_username = NULL
+                WHERE id IN ({placeholders})""",
+            slot_ids,
+        )
+        connection.execute(
+            f"DELETE FROM bookings WHERE slot_id IN ({placeholders})", slot_ids
+        )
+        target_ids = [row["id"] for row in target_rows]
+        target_id_placeholders = ", ".join("?" for _ in target_ids)
+        connection.execute(
+            f"""UPDATE slots SET booked_by = ?, description = ?, importance = ?,
+                      booked_name = ?, booked_username = ?
+                WHERE id IN ({target_id_placeholders})""",
+            (
+                booked_by, description, importance, first["booked_name"],
+                first["booked_username"], *target_ids,
+            ),
+        )
+        if old_bookings_by_slot:
+            source_ids_in_order = [row["id"] for row in source_rows]
+            connection.executemany(
+                "INSERT INTO bookings(slot_id, user_id, booked_at) VALUES (?, ?, ?)",
+                (
+                    (
+                        target_id,
+                        old_bookings_by_slot[source_id]["user_id"],
+                        old_bookings_by_slot[source_id]["booked_at"],
+                    )
+                    for source_id, target_id in zip(source_ids_in_order, target_ids)
+                    if source_id in old_bookings_by_slot
+                ),
+            )
         connection.commit()
-        return True
+        return True, "ok"
     except Exception:
         connection.rollback()
         raise
@@ -630,11 +751,39 @@ async def miniapp_update_booking_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "Описание должно содержать не более 500 символов."}, status=400)
     if importance not in {"обычная", "важная", "срочная"}:
         return web.json_response({"error": "Выберите корректную важность."}, status=400)
-    changed = await asyncio.to_thread(
-        update_miniapp_bookings, slot_ids, description.strip(), importance
+    date_value = payload.get("date")
+    time_value = payload.get("time")
+    if (date_value is None) != (time_value is None):
+        return web.json_response({"error": "Укажите и новую дату, и время начала."}, status=400)
+    new_date: Optional[date] = None
+    new_time: Optional[time] = None
+    if date_value is not None:
+        if not isinstance(date_value, str) or not isinstance(time_value, str):
+            return web.json_response({"error": "Некорректная дата или время."}, status=400)
+        try:
+            new_date = date.fromisoformat(date_value)
+            new_time = datetime.strptime(time_value, "%H:%M").time()
+            if new_date.isoformat() != date_value or new_time.strftime("%H:%M") != time_value:
+                raise ValueError
+        except ValueError:
+            return web.json_response({"error": "Некорректная дата или время."}, status=400)
+    changed, reason = await asyncio.to_thread(
+        update_miniapp_bookings,
+        slot_ids,
+        description.strip(),
+        importance,
+        new_date,
+        new_time,
     )
     if not changed:
-        return web.json_response({"error": "Запись уже снята или не найдена."}, status=404)
+        errors = {
+            "missing": ("Запись уже снята или не найдена.", 404),
+            "occupied": ("Выбранное время уже занято. Выберите свободный интервал.", 409),
+            "invalid_schedule": ("Интервал целиком не помещается в рабочее время этого дня.", 400),
+            "invalid_group": ("Не удалось определить единый интервал записи.", 400),
+        }
+        message, status = errors.get(reason, ("Не удалось обновить запись.", 400))
+        return web.json_response({"error": message}, status=status)
     return web.json_response({"ok": True})
 
 
@@ -1906,7 +2055,7 @@ CLIENT_GUIDE = (
 ADMIN_GUIDE = (
     "🛠 <b>Инструкция администратора</b>\n"
     "Нажмите нижнюю кнопку «Управление календарём». Выберите расписание или занятость сегодня, затем дату и слот. Красные и полностью занятые даты тоже открываются для настроек. Кнопка «Сегодня» сразу открывает настройки текущей даты.\n"
-    "Карточка показывает клиента, описание и важность. Здесь можно изменить описание или важность, закрыть свободное время, освободить слот или день с подтверждением.\n\n"
+    "Карточка показывает клиента, описание и важность. В сводке можно изменить описание и важность, а также перенести запись на другую дату и время: длительность сгруппированного интервала сохранится. Прошедшие записи доступны при выборе произвольного периода. В календаре можно закрыть свободное время или освободить слот/день с подтверждением.\n\n"
     "Клиенты могут бронировать отдельное время или весь день, только если все слоты на этот день свободны; описание обязательно.\n\n"
     "Административные действия находятся в нижней кнопке «Команды». Выберите операцию и следуйте кнопкам даты и времени. Для выхода из ввода описания используйте «Отмена»."
 )

@@ -110,6 +110,7 @@
     .kind-badge, .importance-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 3px 7px; border-radius: 7px; font-size: 9px; font-weight: 700; }
     .kind-badge { color: #52755e; background: #eef5e9; }
     .kind-badge.block { color: #876b3b; background: #fff5df; }
+    .past-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 3px 7px; border-radius: 7px; color: #7a8580; background: #f1f3f1; font-size: 9px; font-weight: 700; }
     .importance-badge { color: #7a8580; background: #f1f3f1; }
     .importance-badge.важная { color: #a1682d; background: #fff1df; }
     .importance-badge.срочная { color: #b84f4c; background: #fff0ee; }
@@ -143,7 +144,8 @@
     .dialog-title { margin: 0; font-size: 17px; }
     .dialog-note { margin: -6px 0 2px; color: var(--muted); font-size: 12px; }
     .dialog-label { display: grid; gap: 6px; color: #5e6c65; font-size: 11px; font-weight: 700; }
-    .dialog-label textarea, .dialog-label select { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
+    .edit-schedule-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .dialog-label textarea, .dialog-label select, .dialog-input { width: 100%; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
     .dialog-label textarea { min-height: 92px; resize: vertical; }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
     .client-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 11px; color: #346149; background: #eaf3e7; font-size: 11px; font-weight: 750; }
@@ -186,6 +188,7 @@
       .range-btn { padding: 8px 7px; font-size: 10px; }
       .section-title { font-size: 17px; }
       .booking-name { font-size: 12px; }
+      .edit-schedule-fields { grid-template-columns: 1fr; }
       .export-button .export-label { display: none; }
       .export-button { width: 40px; padding: 0; }
     }
@@ -285,6 +288,11 @@
       <label class="dialog-label">Описание
         <textarea id="edit-description" maxlength="500" required></textarea>
       </label>
+      <div class="edit-schedule-fields">
+        <label class="dialog-label">Дата<input class="dialog-input" id="edit-new-date" type="date" required></label>
+        <label class="dialog-label">Начало<input class="dialog-input" id="edit-new-time" type="time" step="3600" required></label>
+      </div>
+      <p class="dialog-note" id="edit-move-note">Укажите новую дату и начало. Длительность интервала сохранится.</p>
       <label class="dialog-label">Важность
         <select id="edit-importance"><option>обычная</option><option>важная</option><option>срочная</option></select>
       </label>
@@ -372,6 +380,7 @@
         const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
         const limit = new Date(today); limit.setDate(limit.getDate() + 30);
         return state.data.bookings.filter((item) => {
+          if (item.past && state.range !== "custom") return false;
           const selected = parseLocalDate(item.date);
           let inRange = true;
           if (state.range === "30") inRange = selected >= today && selected < limit;
@@ -541,7 +550,9 @@
             const badges = document.createElement("div"); badges.className = "booking-slot-badges";
             const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блок" : "Клиент";
             const importance = document.createElement("span"); importance.className = `importance-badge ${item.importance}`; importance.textContent = item.importance;
-            badges.append(kind, importance); row.append(time, detail, badges);
+            badges.append(kind, importance);
+            if (item.past) { const past = document.createElement("span"); past.className = "past-badge"; past.textContent = "Прошло"; badges.append(past); }
+            row.append(time, detail, badges);
             if (item.username) {
               const contact = document.createElement("a"); contact.className = "booking-contact";
               contact.href = `https://t.me/${encodeURIComponent(item.username)}`; contact.target = "_blank"; contact.rel = "noopener noreferrer"; contact.textContent = `@${item.username}`;
@@ -576,6 +587,7 @@
           if (sameBooking && itemMinutes - previousMinutes === 60) {
             previous.slot_ids.push(item.slot_id);
             previous.last_time = item.time;
+            previous.past = Boolean(previous.past && item.past);
             previous.range = `${previous.time}–${formatEndTime(item.time)}`;
           } else {
             result.push({ ...item, slot_ids: [item.slot_id], last_time: item.time, range: `${item.time}–${formatEndTime(item.time)}` });
@@ -596,6 +608,10 @@
         state.editing = item;
         $("#edit-date").textContent = `${fullDateLabel(item.date)} · ${item.range || item.time} · ${item.client}`;
         $("#edit-description").value = item.description === "Описание не задано" ? "" : item.description;
+        $("#edit-new-date").value = item.date;
+        $("#edit-new-time").value = item.time;
+        const duration = item.slot_ids?.length || 1;
+        $("#edit-move-note").textContent = `Перенесётся весь интервал длительностью ${duration} ч; указанное время — его начало.`;
         $("#edit-importance").value = item.importance;
         $("#edit-dialog").showModal();
       }
@@ -670,13 +686,15 @@
         try {
         await sendBookingAction("update", {
           slot_ids: state.editing.slot_ids || [state.editing.slot_id],
+            date: $("#edit-new-date").value,
+            time: $("#edit-new-time").value,
             description: $("#edit-description").value,
             importance: $("#edit-importance").value
           });
           $("#edit-dialog").close();
           state.editing = null;
           await load();
-          notify("Запись обновлена.");
+          notify("Запись, время и описание обновлены.");
         } catch (error) { notify(error.message); }
         finally { submit.disabled = false; }
       });
