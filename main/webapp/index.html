@@ -150,6 +150,8 @@
     .edit-schedule-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .dialog-label textarea, .dialog-label select, .dialog-input { width: 100%; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
     .dialog-label textarea { min-height: 92px; resize: vertical; }
+    .create-date-field { min-width: 0; }
+    .create-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .create-all-day { display: flex; align-items: center; gap: 9px; min-height: 40px; color: var(--green); font-size: 12px; font-weight: 700; }
     .create-all-day input { width: 18px; height: 18px; accent-color: var(--green); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
@@ -177,11 +179,11 @@
       .period-tools { width: 100%; justify-items: stretch; }
       .range-switch { max-width: 100%; }
       .range-btn { padding: 8px 10px; }
-      .custom-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 9px; }
+      .custom-range { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; }
       .date-field { min-width: 0; }
-      .date-field input { width: 100%; min-width: 0; min-height: 42px; padding: 0 7px; font-size: 12px; }
-      #apply-range { grid-column: 1 / -1; width: 100%; min-height: 42px; }
-      .range-error { grid-column: 1 / -1; }
+      .date-field input { width: 100%; min-width: 0; min-height: 46px; padding: 0 12px; font-size: 13px; }
+      #apply-range { grid-column: 1; width: 100%; min-height: 44px; }
+      .range-error { grid-column: 1; }
       .bookings-head { flex-direction: column; align-items: stretch; }
       .booking-heading { justify-content: space-between; }
       .bookings-tools { width: 100%; }
@@ -206,6 +208,7 @@
       .section-title { font-size: 17px; }
       .booking-name { font-size: 12px; }
       .edit-schedule-fields { grid-template-columns: 1fr; }
+      .create-time-fields { gap: 8px; }
       .export-button .export-label { display: none; }
       .export-button { width: 40px; padding: 0; }
     }
@@ -327,13 +330,14 @@
     <form class="dialog-body" id="create-form">
       <h2 class="dialog-title" id="create-title">Новая запись</h2>
       <p class="dialog-note">Запись появится в календаре сразу после сохранения.</p>
-      <div class="edit-schedule-fields">
-        <label class="dialog-label">Дата<input class="dialog-input" id="create-date" type="date" required></label>
-        <label class="dialog-label">Время<select class="dialog-input" id="create-time" required></select></label>
+      <label class="dialog-label create-date-field">Дата<input class="dialog-input" id="create-date" type="date" required></label>
+      <div class="create-time-fields">
+        <label class="dialog-label">Начало<select class="dialog-input" id="create-start-time" required></select></label>
+        <label class="dialog-label">Конец · необязательно<select class="dialog-input" id="create-end-time"></select></label>
       </div>
       <label class="create-all-day"><input id="create-all-day" type="checkbox"> Забронировать весь день</label>
-      <p class="dialog-note" id="create-availability" role="status">Выберите дату, чтобы проверить свободное время.</p>
-      <label class="dialog-label">Имя клиента<input class="dialog-input" id="create-client-name" type="text" maxlength="100" autocomplete="name" required placeholder="Например, Анна"></label>
+      <p class="dialog-note" id="create-availability" role="status">Пустое поле «Конец» означает один час. Можно указать конец интервала.</p>
+      <label class="dialog-label">Имя клиента<input class="dialog-input" id="create-client-name" type="text" maxlength="100" autocomplete="name" required placeholder="Например, Алина"></label>
       <label class="dialog-label">Telegram username <span class="dialog-note">необязательно</span><input class="dialog-input" id="create-client-username" type="text" maxlength="33" autocomplete="off" placeholder="@username"></label>
       <label class="dialog-label">Описание<textarea id="create-description" maxlength="500" required placeholder="Услуга или детали записи"></textarea></label>
       <label class="dialog-label">Важность
@@ -349,7 +353,7 @@
   <script>
     (() => {
       const tg = window.Telegram?.WebApp;
-      const state = { data: null, range: "all", fromDate: "", toDate: "", search: "", importantOnly: false, shownDays: 30, editing: null, availabilityRequest: 0 };
+      const state = { data: null, range: "all", fromDate: "", toDate: "", search: "", importantOnly: false, shownDays: 30, editing: null, availabilityRequest: 0, createAvailability: null };
       const $ = (selector) => document.querySelector(selector);
       const escapeCSV = (value) => {
         let text = value == null ? "" : String(value);
@@ -667,13 +671,16 @@
       async function loadCreateAvailability(resetAllDay = false) {
         const requestId = ++state.availabilityRequest;
         const selectedDate = $("#create-date").value;
-        const timeSelect = $("#create-time");
+        const startSelect = $("#create-start-time");
+        const endSelect = $("#create-end-time");
         const allDayCheckbox = $("#create-all-day");
         const submit = $("#create-submit");
         const availabilityNote = $("#create-availability");
         if (resetAllDay) allDayCheckbox.checked = false;
-        timeSelect.replaceChildren(new Option("Проверяем свободные часы…", ""));
-        timeSelect.disabled = true;
+        startSelect.replaceChildren(new Option("Загружаем…", ""));
+        endSelect.replaceChildren(new Option("Сначала выберите начало", ""));
+        startSelect.disabled = true;
+        endSelect.disabled = true;
         submit.disabled = true;
         availabilityNote.textContent = "Проверяем свободное время…";
         if (!selectedDate) return;
@@ -686,37 +693,67 @@
           if (!response.ok) throw new Error(result.error || "Не удалось проверить свободное время.");
           if (requestId !== state.availabilityRequest) return;
 
-          timeSelect.replaceChildren();
+          state.createAvailability = result;
+          startSelect.replaceChildren(new Option("Выберите начало", ""));
           let firstAvailable = "";
           let availableCount = 0;
           result.slots.forEach((slot) => {
-            const option = new Option(
-              `${slot.available ? "🕒" : "🔒"} ${slot.time} · ${slot.available ? "свободно" : "занято"}`,
-              slot.time,
-              false,
-              false
-            );
+            const option = new Option(slot.available ? slot.time : `${slot.time} · занято`, slot.time);
             option.disabled = !slot.available;
-            timeSelect.add(option);
+            startSelect.add(option);
             if (slot.available) { availableCount += 1; firstAvailable ||= slot.time; }
           });
-          if (firstAvailable) timeSelect.value = firstAvailable;
-          else timeSelect.add(new Option("Свободных часов нет", ""));
+          if (firstAvailable) startSelect.value = firstAvailable;
+          else startSelect.add(new Option("Свободных часов нет", ""));
           allDayCheckbox.disabled = !result.all_day_available;
           if (!result.all_day_available) allDayCheckbox.checked = false;
-          timeSelect.disabled = allDayCheckbox.checked || !firstAvailable;
+          startSelect.disabled = allDayCheckbox.checked || !firstAvailable;
           submit.disabled = allDayCheckbox.checked ? !result.all_day_available : !firstAvailable;
+          renderCreateEndTimes();
           availabilityNote.textContent = result.all_day_available
-            ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Можно забронировать весь день.`
+            ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Пустой конец — один час; можно выбрать весь день.`
             : availableCount
-              ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Весь день уже нельзя забронировать целиком.`
+              ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Пустой конец — один час.`
               : "На эту дату свободного времени нет.";
         } catch (error) {
           if (requestId !== state.availabilityRequest) return;
-          timeSelect.replaceChildren(new Option("Не удалось загрузить часы", ""));
+          state.createAvailability = null;
+          startSelect.replaceChildren(new Option("Время недоступно", ""));
+          endSelect.replaceChildren(new Option("Сначала выберите начало", ""));
           availabilityNote.textContent = error.message;
           allDayCheckbox.disabled = true;
           submit.disabled = true;
+        }
+      }
+
+      function renderCreateEndTimes() {
+        const endSelect = $("#create-end-time");
+        const startTime = $("#create-start-time").value;
+        const allDay = $("#create-all-day").checked;
+        const previousValue = endSelect.value;
+        endSelect.replaceChildren(new Option("Автоматически · 1 час", ""));
+        if (allDay || !startTime || !state.createAvailability) {
+          endSelect.disabled = true;
+          return;
+        }
+
+        const slots = state.createAvailability.slots;
+        const startIndex = slots.findIndex((slot) => slot.time === startTime && slot.available);
+        if (startIndex < 0) {
+          endSelect.disabled = true;
+          return;
+        }
+        for (let index = startIndex; index < slots.length && slots[index].available; index += 1) {
+          const hour = Number(slots[index].time.slice(0, 2));
+          const boundary = `${String((hour + 1) % 24).padStart(2, "0")}:00`;
+          const duration = index - startIndex + 1;
+          endSelect.add(new Option(`${boundary} · ${duration} ${plural(duration, ["час", "часа", "часов"])}`, boundary));
+        }
+        endSelect.disabled = false;
+        if ([...endSelect.options].some((option) => option.value === previousValue)) {
+          endSelect.value = previousValue;
+        } else {
+          endSelect.value = "";
         }
       }
 
@@ -724,7 +761,8 @@
         const today = isoDate(new Date());
         $("#create-date").min = today;
         $("#create-date").value = today;
-        $("#create-time").replaceChildren();
+        $("#create-start-time").replaceChildren();
+        $("#create-end-time").replaceChildren();
         $("#create-client-name").value = "";
         $("#create-client-username").value = "";
         $("#create-description").value = "";
@@ -798,10 +836,17 @@
       $("#create-booking-open").addEventListener("click", openCreateDialog);
       $("#create-cancel").addEventListener("click", () => $("#create-dialog").close());
       $("#create-date").addEventListener("change", () => loadCreateAvailability(true));
+      $("#create-start-time").addEventListener("change", () => {
+        $("#create-end-time").value = "";
+        renderCreateEndTimes();
+        $("#create-submit").disabled = !$("#create-all-day").checked && !$("#create-start-time").value;
+      });
       $("#create-all-day").addEventListener("change", () => {
         const allDay = $("#create-all-day").checked;
-        $("#create-time").disabled = allDay;
-        $("#create-submit").disabled = allDay ? $("#create-all-day").disabled : !$("#create-time").value;
+        $("#create-start-time").disabled = allDay;
+        $("#create-end-time").disabled = allDay;
+        renderCreateEndTimes();
+        $("#create-submit").disabled = allDay ? $("#create-all-day").disabled : !$("#create-start-time").value;
       });
       $("#create-form").addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -812,7 +857,8 @@
         try {
           await sendBookingAction("create", {
             date: $("#create-date").value,
-            time: $("#create-time").value,
+            start_time: $("#create-start-time").value,
+            end_time: $("#create-end-time").value || $("#create-start-time").value,
             all_day: $("#create-all-day").checked,
             client_name: $("#create-client-name").value.trim(),
             client_username: $("#create-client-username").value.trim(),

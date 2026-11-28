@@ -600,6 +600,7 @@ def miniapp_available_slots(day: date) -> dict[str, object]:
 def create_miniapp_booking(
     day: date,
     slot_time: Optional[str],
+    end_time: Optional[str],
     all_day: bool,
     description: str,
     importance: str,
@@ -620,7 +621,33 @@ def create_miniapp_booking(
         if all_day:
             target_times = list(working_hours)
         elif slot_time in working_hours:
-            target_times = [slot_time]
+            start_index = working_hours.index(slot_time)
+            start_minutes = int(slot_time[:2]) * 60 + int(slot_time[3:])
+            if not end_time or end_time == slot_time:
+                duration = 1
+            else:
+                end_minutes = int(end_time[:2]) * 60 + int(end_time[3:])
+                if end_time == "00:00":
+                    end_minutes = 24 * 60
+                duration_minutes = end_minutes - start_minutes
+                if duration_minutes <= 0 or duration_minutes % 60:
+                    connection.rollback()
+                    return False, "invalid_time"
+                duration = duration_minutes // 60
+            target_times = list(working_hours[start_index:start_index + duration])
+            if len(target_times) != duration:
+                connection.rollback()
+                return False, "invalid_time"
+            target_end_minutes = start_minutes + duration * 60
+            requested_end_minutes = (
+                int(end_time[:2]) * 60 + int(end_time[3:])
+                if end_time and end_time != slot_time else start_minutes + 60
+            )
+            if end_time == "00:00" and end_time != slot_time:
+                requested_end_minutes = 24 * 60
+            if requested_end_minutes != target_end_minutes:
+                connection.rollback()
+                return False, "invalid_time"
         else:
             connection.rollback()
             return False, "invalid_time"
@@ -705,16 +732,28 @@ async def miniapp_create_booking_api(request: web.Request) -> web.Response:
     all_day = payload.get("all_day", False)
     if not isinstance(all_day, bool):
         return web.json_response({"error": "Некорректный режим записи."}, status=400)
-    slot_time = payload.get("time")
+    slot_time = payload.get("start_time", payload.get("time"))
+    end_time = payload.get("end_time")
     if not all_day:
         if not isinstance(slot_time, str):
-            return web.json_response({"error": "Выберите время записи."}, status=400)
+            return web.json_response({"error": "Выберите начало записи."}, status=400)
         try:
             parsed_time = datetime.strptime(slot_time, "%H:%M").time()
             if parsed_time.strftime("%H:%M") != slot_time:
                 raise ValueError
         except ValueError:
-            return web.json_response({"error": "Укажите корректное время."}, status=400)
+            return web.json_response({"error": "Укажите корректное начало интервала."}, status=400)
+        if end_time is not None and end_time != "":
+            if not isinstance(end_time, str):
+                return web.json_response({"error": "Некорректный конец интервала."}, status=400)
+            try:
+                parsed_end_time = datetime.strptime(end_time, "%H:%M").time()
+                if parsed_end_time.strftime("%H:%M") != end_time:
+                    raise ValueError
+            except ValueError:
+                return web.json_response({"error": "Укажите корректный конец интервала."}, status=400)
+        else:
+            end_time = slot_time
 
     description = payload.get("description")
     if not isinstance(description, str) or not description.strip() or len(description.strip()) > MAX_BOOKING_DESCRIPTION_LENGTH:
@@ -736,6 +775,7 @@ async def miniapp_create_booking_api(request: web.Request) -> web.Response:
         create_miniapp_booking,
         selected_day,
         slot_time if isinstance(slot_time, str) else None,
+        end_time if isinstance(end_time, str) else None,
         all_day,
         description.strip(),
         importance,
