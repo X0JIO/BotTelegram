@@ -29,7 +29,7 @@ Set `ADMIN_IDS` in `.env` to the numeric Telegram user ID(s) allowed to manage b
 
 Системная кнопка **Menu** Telegram показывает команды: клиентам — календарь и помощь, администраторам — также управление и список команд. После `/start` командами можно пользоваться из этого меню. В личном чате бот удаляет входящие сообщения пользователя после получения, а интерфейс обновляет на месте.
 
-After `/start`, the persistent keyboard contains **🗓 Управление календарём** for administrators (or **📅 Календарь** for clients) and **📖 Помощь**. Administrators open the native Telegram **Menu** button for commands; `/commands` opens the guided management actions. Each stage has an in-chat back control. Slot cards contain description, importance, blocking, and release controls; releasing a slot or a whole day asks for confirmation. Importance values are `обычная`, `важная`, and `срочная`.
+After `/start`, the persistent keyboard contains **🗓 Управление календарём** for administrators (or **📅 Календарь** for clients) and **📖 Помощь**. Administrators open the native Telegram **Menu** button for commands; `/commands` opens the guided management actions. Each stage has an in-chat back control. Missing dates are filled with free slots when their month is opened, so the calendar continues beyond its initial schedule horizon. The separate **📊 Отчёт по броням** section creates a CSV with active bookings and admin blocks, grouped by date and time and with a row for each booking. Slot cards contain description, importance, blocking, and release controls; releasing a slot or a whole day asks for confirmation. Importance values are `обычная`, `важная`, and `срочная`.
 
 ## Production notes
 

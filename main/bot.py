@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import csv
 import html
+import io
 import logging
 import os
 import random
@@ -19,6 +21,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNet
 from aiogram.filters import CommandStart
 from aiogram.types import (
     CallbackQuery,
+    BufferedInputFile,
     BotCommand,
     BotCommandScopeDefault,
     BotCommandScopeChat,
@@ -239,6 +242,20 @@ def get_month_counts(year: int, month: int) -> dict[date, tuple[int, int]]:
     last_day = calendar.monthrange(year, month)[1]
     connection = connect_db()
     try:
+        # Достраиваем выбранный месяц: расписание не должно заканчиваться
+        # на фиксированном горизонте в 60 дней, заданном при запуске.
+        first_day = max(date(year, month, 1), date.today())
+        month_end = date(year, month, last_day)
+        if first_day <= month_end:
+            new_slots = [
+                ((first_day + timedelta(days=offset)).isoformat(), slot_time)
+                for offset in range((month_end - first_day).days + 1)
+                for slot_time in WORKING_HOURS
+            ]
+            connection.executemany(
+                "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)",
+                new_slots,
+            )
         rows = connection.execute(
             """SELECT slot_date, COUNT(*) AS total,
                       SUM(CASE WHEN booked_by IS NULL AND
@@ -270,6 +287,63 @@ def get_day_slots(day: date) -> list[sqlite3.Row]:
         ).fetchall()
     finally:
         connection.close()
+
+
+def build_booking_report() -> tuple[bytes, int, int, list[tuple[str, int]]]:
+    """CSV со сводкой по дням и времени и всеми активными записями."""
+    connection = connect_db()
+    try:
+        bookings = connection.execute(
+            """SELECT s.slot_date, s.slot_time, s.booked_by, s.description,
+                      s.importance, s.booked_name, s.booked_username,
+                      COALESCE(b.booked_at, s.created_at) AS booked_at
+               FROM slots AS s LEFT JOIN bookings AS b ON b.slot_id = s.id
+               WHERE s.booked_by IS NOT NULL
+               ORDER BY s.slot_date, s.slot_time"""
+        ).fetchall()
+    finally:
+        connection.close()
+
+    by_day: dict[str, int] = {}
+    by_time: dict[str, int] = {}
+    for booking in bookings:
+        by_day[booking["slot_date"]] = by_day.get(booking["slot_date"], 0) + 1
+        by_time[booking["slot_time"]] = by_time.get(booking["slot_time"], 0) + 1
+    daily = sorted(by_day.items())
+    hourly = sorted(by_time.items())
+
+    def safe_cell(value: object) -> str:
+        text = "" if value is None else str(value)
+        if text.startswith(("=", "+", "-", "@", "\t", "\r")):
+            return "'" + text
+        return text
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";", lineterminator="\n")
+    writer.writerow([
+        "Раздел", "Дата", "День недели", "Время", "Количество", "Тип",
+        "Важность", "Описание", "Имя", "Username", "Telegram ID", "Дата записи",
+    ])
+    writer.writerow(["Сводка по дням"])
+    for day_value, count in daily:
+        selected_day = date.fromisoformat(day_value)
+        writer.writerow(["День", day_value, WEEKDAYS[selected_day.weekday()], "", count])
+    writer.writerow(["Сводка по времени"])
+    for slot_time, count in hourly:
+        writer.writerow(["Время", "", "", slot_time, count])
+    writer.writerow(["Все активные брони и блокировки"])
+    for booking in bookings:
+        user_id = int(booking["booked_by"])
+        selected_day = date.fromisoformat(booking["slot_date"])
+        writer.writerow([
+            "Запись", booking["slot_date"], WEEKDAYS[selected_day.weekday()],
+            booking["slot_time"], 1,
+            "Блокировка администратора" if user_id < 0 else "Бронь клиента",
+            safe_cell(booking["importance"]), safe_cell(booking["description"]),
+            safe_cell(booking["booked_name"]), safe_cell(booking["booked_username"]),
+            user_id if user_id > 0 else "", safe_cell(booking["booked_at"]),
+        ])
+    return output.getvalue().encode("utf-8-sig"), len(bookings), len(daily), hourly
 
 
 def book_slot(
@@ -754,6 +828,20 @@ async def edit_slots(callback: CallbackQuery, day: date) -> None:
 
 
 async def ignore_handler(callback: CallbackQuery) -> None:
+    # Старые клавиатуры могли содержать красные кнопки из-за отсутствия
+    # записей в БД. Нажатие на такую ячейку перерисует выбранный месяц.
+    lines = (callback.message.text or "").splitlines()
+    header = lines[0].removeprefix("📅 ").split() if lines else []
+    if len(header) == 2 and header[0] in MONTH_TITLES and header[1].isdigit():
+        await callback.answer("Обновляю календарь…")
+        try:
+            await edit_calendar(
+                callback, int(header[1]), MONTH_TITLES.index(header[0]) + 1
+            )
+        except TelegramBadRequest as error:
+            if "message is not modified" not in str(error).lower():
+                raise
+        return
     await callback.answer()
 
 
@@ -856,6 +944,7 @@ async def show_admin_home(target: Message | CallbackQuery) -> None:
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📆 Расписание и занятость", callback_data=f"admin:month:{date.today():%Y-%m}")],
         [InlineKeyboardButton(text="📋 Занятость сегодня", callback_data=f"admin:day:{date.today().isoformat()}")],
+        [InlineKeyboardButton(text="📊 Отчёт по броням", callback_data="admin:report")],
         [InlineKeyboardButton(text="⚙️ Команды", callback_data="admin:commands")],
     ])
     if isinstance(target, CallbackQuery):
@@ -883,6 +972,7 @@ async def show_admin_commands(target: Message | CallbackQuery) -> None:
         [InlineKeyboardButton(text="⛔ Закрыть свободный слот", callback_data="admin:cmd:block")],
         [InlineKeyboardButton(text="✏️ Описание и важность", callback_data="admin:cmd:edit")],
         [InlineKeyboardButton(text="🔓 Освободить слот или день", callback_data="admin:cmd:release")],
+        [InlineKeyboardButton(text="📊 Отчёт по броням", callback_data="admin:report")],
         [InlineKeyboardButton(text="🏠 Управление календарём", callback_data="admin:panel")],
     ])
     if isinstance(target, CallbackQuery):
@@ -900,6 +990,42 @@ async def show_admin_commands(target: Message | CallbackQuery) -> None:
             pass
     sent = await target.answer(text, reply_markup=keyboard)
     ADMIN_SCREEN_IDS[target.from_user.id] = (sent.chat.id, sent.message_id)
+
+
+@router.callback_query(F.data == "admin:report")
+async def admin_report_callback(callback: CallbackQuery) -> None:
+    if not await require_admin(callback):
+        return
+    ADMIN_SCREEN_IDS[callback.from_user.id] = (callback.message.chat.id, callback.message.message_id)
+    await callback.answer()
+    await callback.message.edit_text(
+        "📊 Отчёт по броням\n\n"
+        "CSV содержит активные брони и блокировки, сводку по каждой дате, "
+        "загрузку по каждому времени и подробный список записей.\n\n"
+        "Файл можно открыть в Excel.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📥 Сформировать CSV-отчёт", callback_data="admin:report:download")],
+            [InlineKeyboardButton(text="🔙 Назад к управлению", callback_data="admin:panel")],
+        ]),
+    )
+
+
+@router.callback_query(F.data == "admin:report:download")
+async def admin_report_download_callback(callback: CallbackQuery) -> None:
+    if not await require_admin(callback):
+        return
+    await callback.answer("Формирую отчёт…")
+    report, booking_count, day_count, by_time = await asyncio.to_thread(build_booking_report)
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M")
+    caption = (
+        f"Отчёт сформирован {datetime.now():%d.%m.%Y %H:%M}.\n"
+        f"Активных броней и блокировок: {booking_count}; дней с занятостью: {day_count}; "
+        f"временных слотов с записями: {len(by_time)}."
+    )
+    await callback.message.answer_document(
+        BufferedInputFile(report, filename=f"booking-report-{timestamp}.csv"),
+        caption=caption,
+    )
 
 
 @router.callback_query(F.data == "admin:panel")
