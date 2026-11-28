@@ -58,7 +58,8 @@ ADMIN_IDS = {
     for value in os.getenv("ADMIN_IDS", "").split(",")
     if value.strip().isdigit()
 }
-WORKING_HOURS = ("10:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
+WEEKDAY_WORKING_HOURS = ("10:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
+WEEKEND_WORKING_HOURS = tuple(f"{hour:02d}:00" for hour in range(9, 24))
 SLOT_COLUMNS = 2
 PENDING_ADMIN_DESCRIPTION: dict[int, tuple[str, str, int, int]] = {}
 PENDING_BOOKING_DESCRIPTION: dict[int, tuple[str, Optional[str], int, int, int]] = {}
@@ -66,6 +67,11 @@ MAX_BOOKING_DESCRIPTION_LENGTH = 500
 CALENDAR_SCREEN_IDS: dict[int, tuple[int, int]] = {}
 ADMIN_SCREEN_IDS: dict[int, tuple[int, int]] = {}
 KEYBOARD_SET_USER_IDS: set[int] = set()
+
+
+def working_hours_for(day: date) -> tuple[str, ...]:
+    """Будни начинаются с 10:00; в выходные доступны часы с 09:00 до 23:00."""
+    return WEEKEND_WORKING_HOURS if day.weekday() >= 5 else WEEKDAY_WORKING_HOURS
 
 
 async def delete_message_quietly(bot: Bot, chat_id: int, message_id: int) -> None:
@@ -221,9 +227,10 @@ def init_db() -> None:
                     (today.isoformat(), end_day.isoformat()),
                 )
                 rows = [
-                    ((today + timedelta(days=offset)).isoformat(), value)
+                    (slot_day.isoformat(), value)
                     for offset in range(60)
-                    for value in WORKING_HOURS
+                    for slot_day in (today + timedelta(days=offset),)
+                    for value in working_hours_for(slot_day)
                 ]
                 connection.executemany(
                     "INSERT INTO slots(slot_date, slot_time) VALUES (?, ?)", rows
@@ -240,9 +247,10 @@ def init_db() -> None:
             # Добавляем только отсутствующие строки расписания, не трогая
             # занятые слоты и описания.
             rows = [
-                ((today + timedelta(days=offset)).isoformat(), value)
+                (slot_day.isoformat(), value)
                 for offset in range(60)
-                for value in WORKING_HOURS
+                for slot_day in (today + timedelta(days=offset),)
+                for value in working_hours_for(slot_day)
             ]
             connection.executemany(
                 "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)", rows
@@ -250,17 +258,24 @@ def init_db() -> None:
 
         # Убираем из сетки свободные часы старого расписания. Старые занятые
         # слоты сохраняем, чтобы администратор мог завершить или освободить их.
-        placeholders = ", ".join("?" for _ in WORKING_HOURS)
+        weekday_placeholders = ", ".join("?" for _ in WEEKDAY_WORKING_HOURS)
+        weekend_placeholders = ", ".join("?" for _ in WEEKEND_WORKING_HOURS)
         connection.execute("BEGIN IMMEDIATE")
         try:
             connection.execute(
                 f"""DELETE FROM slots
                     WHERE booked_by IS NULL
-                      AND slot_time NOT IN ({placeholders})
                       AND NOT EXISTS (
                           SELECT 1 FROM bookings WHERE bookings.slot_id = slots.id
+                      )
+                      AND (
+                          (CAST(strftime('%w', slot_date) AS INTEGER) IN (0, 6)
+                           AND slot_time NOT IN ({weekend_placeholders}))
+                          OR
+                          (CAST(strftime('%w', slot_date) AS INTEGER) NOT IN (0, 6)
+                           AND slot_time NOT IN ({weekday_placeholders}))
                       )""",
-                WORKING_HOURS,
+                (*WEEKEND_WORKING_HOURS, *WEEKDAY_WORKING_HOURS),
             )
             connection.commit()
         except Exception:
@@ -305,36 +320,38 @@ def get_month_counts(year: int, month: int) -> dict[date, tuple[int, int]]:
         month_end = date(year, month, last_day)
         if first_day <= month_end:
             new_slots = [
-                ((first_day + timedelta(days=offset)).isoformat(), slot_time)
+                (slot_day.isoformat(), slot_time)
                 for offset in range((month_end - first_day).days + 1)
-                for slot_time in WORKING_HOURS
+                for slot_day in (first_day + timedelta(days=offset),)
+                for slot_time in working_hours_for(slot_day)
             ]
             connection.executemany(
                 "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)",
                 new_slots,
             )
-        placeholders = ", ".join("?" for _ in WORKING_HOURS)
         rows = connection.execute(
-            f"""SELECT slot_date, COUNT(*) AS total,
-                      SUM(CASE WHEN booked_by IS NULL AND
-                          (slot_date > ? OR (slot_date = ? AND slot_time > ?))
-                          THEN 1 ELSE 0 END) AS free
-               FROM slots
-               WHERE slot_date BETWEEN ? AND ? AND slot_time IN ({placeholders})
-               GROUP BY slot_date""",
+            """SELECT slot_date, slot_time, booked_by FROM slots
+               WHERE slot_date BETWEEN ? AND ?""",
             (
-                date.today().isoformat(),
-                date.today().isoformat(),
-                datetime.now().strftime("%H:%M"),
                 date(year, month, 1).isoformat(),
                 date(year, month, last_day).isoformat(),
-                *WORKING_HOURS,
             ),
         ).fetchall()
-        return {
-            date.fromisoformat(row["slot_date"]): (int(row["free"] or 0), int(row["total"] or 0))
-            for row in rows
-        }
+        today = date.today()
+        now = datetime.now().time()
+        counts: dict[date, list[int]] = {}
+        for row in rows:
+            slot_day = date.fromisoformat(row["slot_date"])
+            if row["slot_time"] not in working_hours_for(slot_day):
+                continue
+            total_free = counts.setdefault(slot_day, [0, 0])
+            total_free[1] += 1
+            if row["booked_by"] is None and (
+                slot_day > today
+                or (slot_day == today and time.fromisoformat(row["slot_time"]) > now)
+            ):
+                total_free[0] += 1
+        return {slot_day: (values[0], values[1]) for slot_day, values in counts.items()}
     finally:
         connection.close()
 
@@ -541,16 +558,17 @@ async def miniapp_report_api(request: web.Request) -> web.Response:
     return response
 
 
-def update_miniapp_booking(slot_id: int, description: str, importance: str) -> bool:
+def update_miniapp_bookings(slot_ids: list[int], description: str, importance: str) -> bool:
     connection = connect_db()
     try:
         connection.execute("BEGIN IMMEDIATE")
+        placeholders = ", ".join("?" for _ in slot_ids)
         changed = connection.execute(
-            """UPDATE slots SET description = ?, importance = ?
-               WHERE id = ? AND booked_by IS NOT NULL""",
-            (description, importance, slot_id),
+            f"""UPDATE slots SET description = ?, importance = ?
+                WHERE id IN ({placeholders}) AND booked_by IS NOT NULL""",
+            (description, importance, *slot_ids),
         ).rowcount
-        if changed != 1:
+        if changed != len(slot_ids):
             connection.rollback()
             return False
         connection.commit()
@@ -562,23 +580,27 @@ def update_miniapp_booking(slot_id: int, description: str, importance: str) -> b
         connection.close()
 
 
-def delete_miniapp_booking(slot_id: int) -> bool:
-    """Снимает бронь или админскую блокировку, освобождая один слот атомарно."""
+def delete_miniapp_bookings(slot_ids: list[int]) -> bool:
+    """Атомарно освобождает один или несколько связанных слотов записи."""
     connection = connect_db()
     try:
         connection.execute("BEGIN IMMEDIATE")
-        slot = connection.execute(
-            "SELECT id FROM slots WHERE id = ? AND booked_by IS NOT NULL", (slot_id,)
-        ).fetchone()
-        if slot is None:
+        placeholders = ", ".join("?" for _ in slot_ids)
+        busy_slots = connection.execute(
+            f"SELECT id FROM slots WHERE id IN ({placeholders}) AND booked_by IS NOT NULL",
+            slot_ids,
+        ).fetchall()
+        if len(busy_slots) != len(slot_ids):
             connection.rollback()
             return False
-        connection.execute("DELETE FROM bookings WHERE slot_id = ?", (slot_id,))
         connection.execute(
-            """UPDATE slots SET booked_by = NULL, description = NULL,
+            f"DELETE FROM bookings WHERE slot_id IN ({placeholders})", slot_ids
+        )
+        connection.execute(
+            f"""UPDATE slots SET booked_by = NULL, description = NULL,
                       importance = 'обычная', booked_name = NULL, booked_username = NULL
-               WHERE id = ?""",
-            (slot_id,),
+                WHERE id IN ({placeholders})""",
+            slot_ids,
         )
         connection.commit()
         return True
@@ -599,9 +621,8 @@ async def miniapp_update_booking_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "Некорректный формат запроса."}, status=400)
     if not isinstance(payload, dict):
         return web.json_response({"error": "Некорректные данные записи."}, status=400)
-    try:
-        slot_id = int(payload.get("slot_id", 0))
-    except (AttributeError, TypeError, ValueError):
+    slot_ids = parse_miniapp_slot_ids(payload)
+    if slot_ids is None:
         return web.json_response({"error": "Не выбрана запись."}, status=400)
     description = payload.get("description")
     importance = payload.get("importance")
@@ -610,7 +631,7 @@ async def miniapp_update_booking_api(request: web.Request) -> web.Response:
     if importance not in {"обычная", "важная", "срочная"}:
         return web.json_response({"error": "Выберите корректную важность."}, status=400)
     changed = await asyncio.to_thread(
-        update_miniapp_booking, slot_id, description.strip(), importance
+        update_miniapp_bookings, slot_ids, description.strip(), importance
     )
     if not changed:
         return web.json_response({"error": "Запись уже снята или не найдена."}, status=404)
@@ -623,13 +644,38 @@ async def miniapp_delete_booking_api(request: web.Request) -> web.Response:
         return error
     try:
         payload = await request.json()
-        slot_id = int(payload.get("slot_id", 0))
-    except (json.JSONDecodeError, web.HTTPException, AttributeError, TypeError, ValueError):
+    except (json.JSONDecodeError, web.HTTPException):
         return web.json_response({"error": "Не удалось определить запись."}, status=400)
-    deleted = await asyncio.to_thread(delete_miniapp_booking, slot_id)
+    if not isinstance(payload, dict):
+        return web.json_response({"error": "Не удалось определить запись."}, status=400)
+    slot_ids = parse_miniapp_slot_ids(payload)
+    if slot_ids is None:
+        return web.json_response({"error": "Не удалось определить запись."}, status=400)
+    deleted = await asyncio.to_thread(delete_miniapp_bookings, slot_ids)
     if not deleted:
         return web.json_response({"error": "Запись уже снята или не найдена."}, status=404)
     return web.json_response({"ok": True})
+
+
+def parse_miniapp_slot_ids(payload: dict[str, object]) -> Optional[list[int]]:
+    """Принимает как одну запись, так и сгруппированный диапазон слотов."""
+    raw_ids = payload.get("slot_ids")
+    if raw_ids is None:
+        raw_ids = [payload.get("slot_id")]
+    if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= 32:
+        return None
+    slot_ids: list[int] = []
+    try:
+        for value in raw_ids:
+            if isinstance(value, bool):
+                return None
+            slot_id = int(value)
+            if slot_id <= 0:
+                return None
+            slot_ids.append(slot_id)
+    except (TypeError, ValueError):
+        return None
+    return slot_ids if len(slot_ids) == len(set(slot_ids)) else None
 
 
 async def miniapp_healthcheck(_: web.Request) -> web.Response:
@@ -722,14 +768,15 @@ def book_entire_day(
     """Бронирует весь день только если каждый его слот ещё свободен."""
     connection = connect_db()
     client_name = " ".join(part for part in (first_name, last_name) if part).strip() or None
-    placeholders = ", ".join("?" for _ in WORKING_HOURS)
+    working_hours = working_hours_for(day)
+    placeholders = ", ".join("?" for _ in working_hours)
     try:
         connection.execute("BEGIN IMMEDIATE")
         slots = connection.execute(
             f"""SELECT id, slot_time, booked_by FROM slots
                 WHERE slot_date = ? AND slot_time IN ({placeholders})
                 ORDER BY slot_time""",
-            (day.isoformat(), *WORKING_HOURS),
+            (day.isoformat(), *working_hours),
         ).fetchall()
         if not slots or any(
             slot["booked_by"] is not None or not is_booking_time_open(day, slot["slot_time"])
@@ -743,7 +790,7 @@ def book_entire_day(
                SET booked_by = ?, booked_name = ?, booked_username = ?, description = ?
                WHERE slot_date = ? AND booked_by IS NULL
                  AND slot_time IN ({placeholders})""",
-            (user_id, client_name, username, description, day.isoformat(), *WORKING_HOURS),
+            (user_id, client_name, username, description, day.isoformat(), *working_hours),
         )
         connection.executemany(
             "INSERT INTO bookings(slot_id, user_id) VALUES (?, ?)",
@@ -909,7 +956,7 @@ def main_reply_keyboard(is_admin: bool) -> ReplyKeyboardMarkup:
 def slots_keyboard(day: date) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     current_row: list[InlineKeyboardButton] = []
-    day_slots = [slot for slot in get_day_slots(day) if slot["slot_time"] in WORKING_HOURS]
+    day_slots = [slot for slot in get_day_slots(day) if slot["slot_time"] in working_hours_for(day)]
     for slot in day_slots:
         slot_time = slot["slot_time"]
         slot_free = slot["booked_by"] is None
@@ -2018,7 +2065,7 @@ async def day_handler(callback: CallbackQuery) -> None:
         await callback.answer("Эту дату выбрать нельзя.", show_alert=True)
         return
     slots = await asyncio.to_thread(get_day_slots, selected)
-    slots = [slot for slot in slots if slot["slot_time"] in WORKING_HOURS]
+    slots = [slot for slot in slots if slot["slot_time"] in working_hours_for(selected)]
     if not any(
         slot["booked_by"] is None and is_booking_time_open(selected, slot["slot_time"])
         for slot in slots
@@ -2104,7 +2151,7 @@ async def book_day_handler(callback: CallbackQuery) -> None:
         await callback.answer("Эту дату уже нельзя забронировать.", show_alert=True)
         return
     slots = await asyncio.to_thread(get_day_slots, selected)
-    slots = [slot for slot in slots if slot["slot_time"] in WORKING_HOURS]
+    slots = [slot for slot in slots if slot["slot_time"] in working_hours_for(selected)]
     if not slots or any(
         slot["booked_by"] is not None or not is_booking_time_open(selected, slot["slot_time"])
         for slot in slots

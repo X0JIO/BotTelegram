@@ -39,7 +39,7 @@ The admin report opens a responsive Telegram Mini App with KPI cards, charts by 
 
 - Keep `.env` private; it is excluded by `.gitignore`.
 - Run one polling process per bot token. SQLite serializes writes and booking uses an immediate transaction plus a conditional update to prevent double booking.
-- The configured appointment hours are in `WORKING_HOURS` in `bot.py`.
+- Appointment hours are configured separately for weekdays (`WEEKDAY_WORKING_HOURS`) and weekends (`WEEKEND_WORKING_HOURS`) in `bot.py`.
 - Existing demo bookings can be cleared from the database from the administrator's **⚙️ Команды** menu by selecting the date and release action.
 - Use a process supervisor (for example, Windows Task Scheduler or systemd) to restart the process after host reboot.
 - On Windows, `run_bot.ps1` supervises the bot and restarts it if Python exits. For startup after reboot, configure Task Scheduler to run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\Telegram bot\run_bot.ps1"`.

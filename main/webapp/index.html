@@ -109,7 +109,7 @@
     .booking-day-title { font-size: 13px; font-weight: 760; }
     .booking-day-count { color: #60786a; font-size: 10px; white-space: nowrap; }
     .booking-day-slots { display: grid; gap: 6px; padding: 7px; }
-    .booking-slot { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid rgba(226,232,226,.9); border-radius: 13px; background: var(--paper); }
+    .booking-slot { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid rgba(226,232,226,.9); border-radius: 13px; background: var(--paper); }
     .booking-slot-time { color: var(--green); font-size: 12px; font-weight: 760; }
     .booking-slot-detail { min-width: 0; }
     .booking-slot-name { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -152,6 +152,10 @@
       .bookings-tools { width: 100%; }
       .search { flex: 1; width: 100%; min-width: 0; }
       .export-button { padding: 0 11px; }
+      .booking-slot { grid-template-columns: 76px minmax(0, 1fr); gap: 8px; padding: 9px; }
+      .booking-slot-badges { grid-column: 2; }
+      .booking-slot-actions { grid-column: 2; flex-wrap: wrap; }
+      .booking-slot-time { font-size: 11px; }
       .booking-card { grid-template-columns: 54px minmax(0,1fr) 26px; gap: 10px; padding: 12px; border-radius: 17px; }
       .time-block { min-height: 51px; font-size: 12px; }
       .client-mark { width: 26px; height: 26px; }
@@ -416,15 +420,16 @@
         });
         const days = [...byDay.entries()].sort(([left], [right]) => left.localeCompare(right));
         days.slice(0, state.shownDays).forEach(([day, items]) => {
+          const groupedItems = groupConsecutiveBookings(items);
           const group = document.createElement("details"); group.className = "booking-day";
           const header = document.createElement("summary");
           const title = document.createElement("span"); title.className = "booking-day-title"; title.textContent = fullDateLabel(day);
-          const count = document.createElement("span"); count.className = "booking-day-count"; count.textContent = `${items.length} ${plural(items.length, ["слот", "слота", "слотов"])}`;
+          const count = document.createElement("span"); count.className = "booking-day-count"; count.textContent = `${groupedItems.length} ${plural(groupedItems.length, ["запись", "записи", "записей"])} · ${items.length} ч`;
           header.append(title, count);
           const slots = document.createElement("div"); slots.className = "booking-day-slots";
-          items.forEach((item) => {
+          groupedItems.forEach((item) => {
             const row = document.createElement("div"); row.className = "booking-slot";
-            const time = document.createElement("time"); time.className = "booking-slot-time"; time.textContent = item.time;
+            const time = document.createElement("time"); time.className = "booking-slot-time"; time.textContent = item.range || item.time;
             const detail = document.createElement("div"); detail.className = "booking-slot-detail";
             const name = document.createElement("div"); name.className = "booking-slot-name"; name.textContent = item.client || "Блокировка администратора";
             const note = document.createElement("div"); note.className = "booking-slot-note"; note.textContent = item.description || (item.username ? `@${item.username}` : "Без описания");
@@ -454,9 +459,37 @@
         }
       }
 
+      function groupConsecutiveBookings(items) {
+        const ordered = [...items].sort((a, b) => a.time.localeCompare(b.time));
+        const result = [];
+        for (const item of ordered) {
+          const previous = result.at(-1);
+          const sameBooking = previous && ["kind", "user_id", "client", "username", "description", "importance"]
+            .every((key) => (previous[key] ?? "") === (item[key] ?? ""));
+          const previousMinutes = previous ? Number(previous.time.slice(0, 2)) * 60 + Number(previous.time.slice(3, 5)) : -120;
+          const itemMinutes = Number(item.time.slice(0, 2)) * 60 + Number(item.time.slice(3, 5));
+          if (sameBooking && itemMinutes - previousMinutes === 60) {
+            previous.slot_ids.push(item.slot_id);
+            previous.last_time = item.time;
+            previous.range = `${previous.time}–${formatEndTime(item.time)}`;
+          } else {
+            result.push({ ...item, slot_ids: [item.slot_id], last_time: item.time, range: null });
+          }
+          const current = result.at(-1);
+          if (current.slot_ids.length > 1) current.range = `${current.time}–${formatEndTime(current.last_time)}`;
+        }
+        return result;
+      }
+
+      function formatEndTime(time) {
+        const endMinutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 60;
+        const hours = Math.floor(endMinutes / 60);
+        return `${String(hours).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
+      }
+
       function openEditor(item) {
         state.editing = item;
-        $("#edit-date").textContent = `${fullDateLabel(item.date)} · ${item.time} · ${item.client}`;
+        $("#edit-date").textContent = `${fullDateLabel(item.date)} · ${item.range || item.time} · ${item.client}`;
         $("#edit-description").value = item.description === "Описание не задано" ? "" : item.description;
         $("#edit-importance").value = item.importance;
         $("#edit-dialog").showModal();
@@ -480,13 +513,13 @@
 
       async function confirmDelete(item) {
         const confirmed = await new Promise((resolve) => {
-          const prompt = `Снять запись ${item.date} в ${item.time}? Слот снова станет свободен.`;
+          const prompt = `Снять запись ${item.date} ${item.range || item.time}? ${item.slot_ids?.length > 1 ? "Все часы этого периода" : "Слот"} снова станет свободен.`;
           if (tg?.showConfirm) tg.showConfirm(prompt, resolve);
           else resolve(window.confirm(prompt));
         });
         if (!confirmed) return;
         try {
-          await sendBookingAction("delete", { slot_id: item.slot_id });
+          await sendBookingAction("delete", { slot_ids: item.slot_ids || [item.slot_id] });
           await load();
           notify("Запись снята, слот снова свободен.");
         } catch (error) { notify(error.message); }
@@ -530,8 +563,8 @@
         const submit = event.currentTarget.querySelector('[type="submit"]');
         submit.disabled = true;
         try {
-          await sendBookingAction("update", {
-            slot_id: state.editing.slot_id,
+        await sendBookingAction("update", {
+          slot_ids: state.editing.slot_ids || [state.editing.slot_id],
             description: $("#edit-description").value,
             importance: $("#edit-importance").value
           });
