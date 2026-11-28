@@ -466,17 +466,18 @@
           const previous = result.at(-1);
           const sameBooking = previous && ["kind", "user_id", "client", "username", "description", "importance"]
             .every((key) => (previous[key] ?? "") === (item[key] ?? ""));
-          const previousMinutes = previous ? Number(previous.time.slice(0, 2)) * 60 + Number(previous.time.slice(3, 5)) : -120;
+          const previousTime = previous?.last_time || previous?.time;
+          const previousMinutes = previousTime ? Number(previousTime.slice(0, 2)) * 60 + Number(previousTime.slice(3, 5)) : -120;
           const itemMinutes = Number(item.time.slice(0, 2)) * 60 + Number(item.time.slice(3, 5));
           if (sameBooking && itemMinutes - previousMinutes === 60) {
             previous.slot_ids.push(item.slot_id);
             previous.last_time = item.time;
             previous.range = `${previous.time}–${formatEndTime(item.time)}`;
           } else {
-            result.push({ ...item, slot_ids: [item.slot_id], last_time: item.time, range: null });
+            result.push({ ...item, slot_ids: [item.slot_id], last_time: item.time, range: `${item.time}–${formatEndTime(item.time)}` });
           }
           const current = result.at(-1);
-          if (current.slot_ids.length > 1) current.range = `${current.time}–${formatEndTime(current.last_time)}`;
+          current.range = `${current.time}–${formatEndTime(current.last_time)}`;
         }
         return result;
       }

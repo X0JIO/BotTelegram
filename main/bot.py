@@ -58,7 +58,7 @@ ADMIN_IDS = {
     for value in os.getenv("ADMIN_IDS", "").split(",")
     if value.strip().isdigit()
 }
-WEEKDAY_WORKING_HOURS = ("10:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
+WEEKDAY_WORKING_HOURS = ("18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
 WEEKEND_WORKING_HOURS = tuple(f"{hour:02d}:00" for hour in range(9, 24))
 SLOT_COLUMNS = 2
 PENDING_ADMIN_DESCRIPTION: dict[int, tuple[str, str, int, int]] = {}
@@ -1221,6 +1221,12 @@ async def start_handler(message: Message) -> None:
         await configure_admin_menu_button(message.bot, user_id)
     if message.from_user:
         logger.info("Получен /start от Telegram user_id=%s", user_id)
+    if user_id not in KEYBOARD_SET_USER_IDS:
+        await message.answer(
+            "Выберите свободную дату в календаре ниже. Кнопки быстрого доступа — под строкой ввода.",
+            reply_markup=main_reply_keyboard(is_admin),
+        )
+        KEYBOARD_SET_USER_IDS.add(user_id)
     old_screen = CALENDAR_SCREEN_IDS.get(user_id)
     screen_message = None
     if old_screen:
@@ -1241,13 +1247,6 @@ async def start_handler(message: Message) -> None:
         )
         screen_message = (sent.chat.id, sent.message_id)
     CALENDAR_SCREEN_IDS[user_id] = screen_message
-
-    if user_id not in KEYBOARD_SET_USER_IDS:
-        await message.answer(
-            "\u2063",
-            reply_markup=main_reply_keyboard(is_admin),
-        )
-        KEYBOARD_SET_USER_IDS.add(user_id)
 
 
 @router.message(F.text == "📅 Календарь")
