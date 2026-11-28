@@ -56,6 +56,12 @@
     .range-btn { padding: 8px 11px; border: 0; border-radius: 10px; color: #82908a; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .range-btn.active { color: #fff; background: var(--green); box-shadow: 0 3px 9px rgba(22,61,52,.17); }
     .charts { display: grid; grid-template-columns: 1.25fr .75fr; gap: 14px; }
+    .stats-details { margin: 20px 0 0; }
+    .stats-details > summary { width: fit-content; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--green); background: var(--paper); font-size: 12px; font-weight: 700; cursor: pointer; list-style: none; }
+    .stats-details > summary::-webkit-details-marker { display: none; }
+    .stats-details > summary::before { content: "＋"; margin-right: 8px; }
+    .stats-details[open] > summary::before { content: "−"; }
+    .stats-details .charts { margin-top: 12px; }
     .panel { min-width: 0; padding: 20px; border: 1px solid rgba(226,232,226,.8); border-radius: 23px; background: var(--paper); box-shadow: 0 8px 24px rgba(25,48,40,.035); }
     .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 18px; }
     .panel-title { margin: 0; font-size: 14px; font-weight: 740; }
@@ -147,7 +153,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark">К</div>
-        <div><div class="brand-label">Календарик</div><div class="brand-caption">Панель администратора</div></div>
+        <div><div class="brand-label">Сводка записей</div><div class="brand-caption">Ваше расписание и клиенты</div></div>
       </div>
       <button class="icon-button" id="refresh" aria-label="Обновить отчёт" title="Обновить">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9a7 7 0 0 1 11.9-2L20 12M4 12l2.6 5a7 7 0 0 0 11.9-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -155,22 +161,22 @@
     </header>
 
     <section class="hero">
-      <div class="eyebrow" id="report-date">ОТЧЁТ · ЗАГРУЗКА</div>
-      <h1>Брони<br>в одном месте</h1>
-      <p>Расписание, занятость и клиенты — наглядно и без лишних сообщений.</p>
+      <div class="eyebrow" id="report-date">СВОДКА · ЗАГРУЗКА</div>
+      <h1>Все записи<br>по дням и часам</h1>
+      <p>Выберите период, найдите клиента или откройте нужный день.</p>
       <div class="hero-count" id="hero-count">Подготовка отчёта…</div>
     </section>
 
     <section class="metrics" id="metrics" aria-label="Основные показатели">
-      <article class="metric"><div class="metric-head">Всего записей <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:58px"></div><div class="metric-sub">Брони и блокировки</div></article>
-      <article class="metric"><div class="metric-head">Дней занято <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:42px"></div><div class="metric-sub">С активными записями</div></article>
-      <article class="metric"><div class="metric-head">Клиенты <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:48px"></div><div class="metric-sub">Подтверждённые брони</div></article>
-      <article class="metric"><div class="metric-head">Блокировки <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:38px"></div><div class="metric-sub">Время закрыто админом</div></article>
+      <article class="metric"><div class="metric-head">Записей за период <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:58px"></div><div class="metric-sub">Брони и закрытые часы</div></article>
+      <article class="metric"><div class="metric-head">Занятых дней <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:42px"></div><div class="metric-sub">Дни с записями</div></article>
+      <article class="metric"><div class="metric-head">Клиентских броней <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:48px"></div><div class="metric-sub">Записи клиентов</div></article>
+      <article class="metric"><div class="metric-head">Закрыто администратором <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:38px"></div><div class="metric-sub">Недоступные часы</div></article>
     </section>
 
     <div id="content" hidden>
       <section class="section-row">
-        <h2 class="section-title">Загрузка расписания</h2>
+        <h2 class="section-title">Показать период</h2>
         <div class="range-switch" role="group" aria-label="Период отчёта">
           <button class="range-btn active" data-range="all">Все даты</button>
           <button class="range-btn" data-range="30">30 дней</button>
@@ -178,6 +184,21 @@
         </div>
       </section>
 
+      <section class="section-row bookings-head">
+        <h2 class="section-title">Записи по дням</h2>
+        <div class="bookings-tools">
+          <input class="search" id="search" type="search" placeholder="Поиск: имя, описание, время…" aria-label="Поиск по записям">
+          <button class="export-button" id="export" title="Скачать таблицу CSV">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="export-label">Таблица</span>
+          </button>
+        </div>
+      </section>
+      <div class="list-meta" id="list-meta"></div>
+      <section class="booking-list" id="booking-list" aria-live="polite"></section>
+
+      <details class="stats-details">
+        <summary>Показать графики и статистику</summary>
       <section class="charts">
         <article class="panel">
           <div class="panel-head"><div><h3 class="panel-title">Брони по дням</h3><div class="panel-note" id="day-note">Динамика записей</div></div><span class="tiny-badge" id="day-badge">0 дней</span></div>
@@ -188,19 +209,7 @@
           <div class="hour-list" id="hour-list"></div>
         </article>
       </section>
-
-      <section class="section-row bookings-head">
-        <h2 class="section-title">Список записей</h2>
-        <div class="bookings-tools">
-          <input class="search" id="search" type="search" placeholder="Имя, описание, дата…" aria-label="Поиск по записям">
-          <button class="export-button" id="export" title="Скачать CSV">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span class="export-label">CSV</span>
-          </button>
-        </div>
-      </section>
-      <div class="list-meta" id="list-meta"></div>
-      <section class="booking-list" id="booking-list" aria-live="polite"></section>
+      </details>
       <div class="footer" id="footer"></div>
     </div>
     <div id="error" class="load-error" hidden></div>
@@ -282,17 +291,19 @@
       }
 
       function renderMetrics(bookings) {
-        const summary = state.data.summary;
-        const values = [summary.total, summary.days, summary.customers, summary.blocks];
+        const days = new Set(bookings.map((item) => item.date));
+        const customers = bookings.filter((item) => item.kind !== "block").length;
+        const blocks = bookings.length - customers;
+        const values = [bookings.length, days.size, customers, blocks];
         const cards = $("#metrics").children;
         [...cards].forEach((card, index) => {
           const value = card.querySelector(".metric-value");
           value.classList.remove("skeleton"); value.removeAttribute("style");
           value.textContent = new Intl.NumberFormat("ru-RU").format(values[index]);
         });
-        $("#hero-count").textContent = `${summary.total} ${plural(summary.total, ["активная запись", "активные записи", "активных записей"])}`;
-        $("#report-date").textContent = `ОТЧЁТ · ОБНОВЛЁН ${new Date(state.data.generated_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
-        $("#footer").textContent = `В списке ${bookings.length} из ${state.data.bookings.length} записей · данные доступны только администраторам`;
+        $("#hero-count").textContent = `${bookings.length} ${plural(bookings.length, ["запись в выбранном периоде", "записи в выбранном периоде", "записей в выбранном периоде"])}`;
+        $("#report-date").textContent = `ОБНОВЛЕНО ${new Date(state.data.generated_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+        $("#footer").textContent = `Показаны ${bookings.length} записей за выбранный период. Обновлено: ${new Date(state.data.generated_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`;
       }
 
       function plural(value, forms) {

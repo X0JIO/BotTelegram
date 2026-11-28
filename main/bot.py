@@ -37,6 +37,7 @@ from aiogram.types import (
     LinkPreviewOptions,
     Message,
     MenuButtonCommands,
+    MenuButtonWebApp,
     ReplyKeyboardMarkup,
     WebAppInfo,
 )
@@ -86,8 +87,17 @@ async def configure_bot_menu(bot: Bot) -> None:
         BotCommand(command="commands", description="Команды управления"),
         BotCommand(command="today", description="Настроить сегодняшний день"),
     ]
+    report_url = WEBAPP_URL.rstrip("/") + "/"
     for admin_id in ADMIN_IDS:
         await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
+        # Для администратора системная кнопка Telegram открывает Mini App
+        # напрямую и не показывает устаревшую подпись «Меню».
+        menu_button = (
+            MenuButtonWebApp(text="Открыть сводку", web_app=WebAppInfo(url=report_url))
+            if urlparse(report_url).scheme == "https"
+            else MenuButtonCommands()
+        )
+        await bot.set_chat_menu_button(chat_id=admin_id, menu_button=menu_button)
     await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 logging.basicConfig(
@@ -737,8 +747,6 @@ def start_keyboard(year: int, month: int, is_admin: bool) -> InlineKeyboardMarku
 def main_reply_keyboard(is_admin: bool) -> ReplyKeyboardMarkup:
     button_text = "🗓 Управление календарём" if is_admin else "📅 Календарь"
     buttons = [[KeyboardButton(text=button_text)]]
-    if is_admin:
-        buttons.append([KeyboardButton(text="📊 Отчёт по броням")])
     buttons.append([KeyboardButton(text="📖 Помощь")])
     return ReplyKeyboardMarkup(
         keyboard=buttons,
@@ -1188,9 +1196,9 @@ async def show_admin_report(target: Message | CallbackQuery) -> None:
         [InlineKeyboardButton(text="🔙 Назад к управлению", callback_data="admin:panel")],
     ])
     text = (
-        "📊 Отчёт по броням\n\n"
-        "Откройте интерактивную панель, чтобы посмотреть динамику по дням и времени, "
-        "найти бронь и скачать таблицу."
+        "📊 Сводка по записям\n\n"
+        "Нажмите «Открыть сводку» внизу чата. Там собраны занятые дни и часы, "
+        "клиенты, описания и поиск. Таблицу можно скачать кнопкой «Скачать CSV-отчёт»."
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=report_buttons)
     if isinstance(target, CallbackQuery):
