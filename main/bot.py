@@ -736,7 +736,10 @@ def start_keyboard(year: int, month: int, is_admin: bool) -> InlineKeyboardMarku
 
 def main_reply_keyboard(is_admin: bool) -> ReplyKeyboardMarkup:
     button_text = "🗓 Управление календарём" if is_admin else "📅 Календарь"
-    buttons = [[KeyboardButton(text=button_text)], [KeyboardButton(text="📖 Помощь")]]
+    buttons = [[KeyboardButton(text=button_text)]]
+    if is_admin:
+        buttons.append([KeyboardButton(text="📊 Отчёт по броням")])
+    buttons.append([KeyboardButton(text="📖 Помощь")])
     return ReplyKeyboardMarkup(
         keyboard=buttons,
         resize_keyboard=True,
@@ -1076,6 +1079,13 @@ async def admin_commands_button(message: Message) -> None:
     await show_admin_commands(message)
 
 
+@router.message(F.text == "📊 Отчёт по броням")
+async def admin_report_button(message: Message) -> None:
+    if not admin_only(message.from_user.id):
+        return
+    await show_admin_report(message)
+
+
 @router.message(F.text == "/today")
 async def admin_today_command(message: Message) -> None:
     if not admin_only(message.from_user.id):
@@ -1157,6 +1167,10 @@ async def admin_report_callback(callback: CallbackQuery) -> None:
         return
     ADMIN_SCREEN_IDS[callback.from_user.id] = (callback.message.chat.id, callback.message.message_id)
     await callback.answer()
+    await show_admin_report(callback)
+
+
+async def show_admin_report(target: Message | CallbackQuery) -> None:
     report_buttons: list[list[InlineKeyboardButton]] = []
     if WEBAPP_URL and urlparse(WEBAPP_URL).scheme == "https":
         report_buttons.append([
@@ -1173,12 +1187,27 @@ async def admin_report_callback(callback: CallbackQuery) -> None:
         [InlineKeyboardButton(text="📥 Скачать CSV-отчёт", callback_data="admin:report:download")],
         [InlineKeyboardButton(text="🔙 Назад к управлению", callback_data="admin:panel")],
     ])
-    await callback.message.edit_text(
+    text = (
         "📊 Отчёт по броням\n\n"
         "Откройте интерактивную панель, чтобы посмотреть динамику по дням и времени, "
-        "найти бронь и скачать таблицу.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=report_buttons),
+        "найти бронь и скачать таблицу."
     )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=report_buttons)
+    if isinstance(target, CallbackQuery):
+        await target.message.edit_text(text, reply_markup=keyboard)
+        return
+    old_screen = ADMIN_SCREEN_IDS.get(target.from_user.id)
+    if old_screen:
+        try:
+            await target.bot.edit_message_text(
+                chat_id=old_screen[0], message_id=old_screen[1], text=text,
+                reply_markup=keyboard,
+            )
+            return
+        except TelegramBadRequest:
+            pass
+    sent = await target.answer(text, reply_markup=keyboard)
+    ADMIN_SCREEN_IDS[target.from_user.id] = (sent.chat.id, sent.message_id)
 
 
 @router.callback_query(F.data == "admin:report:setup")

@@ -94,6 +94,17 @@
     .booking-description { margin-top: 7px; color: #59675f; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
     .booking-contact { display: inline-block; margin-top: 7px; color: #52755e; font-size: 11px; font-weight: 650; text-decoration: none; }
     .booking-contact:hover { text-decoration: underline; }
+    .booking-day { display: grid; gap: 7px; }
+    .booking-day-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 15px; border-radius: 15px; color: var(--green); background: #eaf2e7; }
+    .booking-day-title { font-size: 13px; font-weight: 760; }
+    .booking-day-count { color: #60786a; font-size: 10px; white-space: nowrap; }
+    .booking-day-slots { display: grid; gap: 6px; }
+    .booking-slot { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid rgba(226,232,226,.9); border-radius: 13px; background: var(--paper); }
+    .booking-slot-time { color: var(--green); font-size: 12px; font-weight: 760; }
+    .booking-slot-detail { min-width: 0; }
+    .booking-slot-name { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .booking-slot-note { overflow: hidden; margin-top: 3px; color: #75827b; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .booking-slot-badges { display: flex; align-items: center; gap: 5px; }
     .client-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 11px; color: #346149; background: #eaf3e7; font-size: 11px; font-weight: 750; }
     .empty { padding: 34px 18px; border: 1px dashed #d7dfd8; border-radius: 20px; color: var(--muted); text-align: center; background: rgba(255,255,255,.6); }
     .empty-symbol { margin-bottom: 8px; color: #93b87e; font-size: 25px; }
@@ -338,25 +349,37 @@
           const message = document.createElement("div"); message.textContent = "Нет записей по выбранным условиям.";
           empty.append(icon, message); list.append(empty); return;
         }
+        const byDay = new Map();
         visible.forEach((item) => {
-          const card = document.createElement("article"); card.className = "booking-card";
-          const timeBlock = document.createElement("div"); timeBlock.className = "time-block"; timeBlock.textContent = item.time;
-          const body = document.createElement("div");
-          const title = document.createElement("div"); title.className = "booking-title-row";
-          const name = document.createElement("span"); name.className = "booking-name"; name.textContent = item.client;
-          const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блокировка" : "Клиент";
-          const importance = document.createElement("span"); importance.className = `importance-badge ${item.importance}`; importance.textContent = item.importance;
-          title.append(name, kind, importance);
-          const date = document.createElement("div"); date.className = "booking-date"; date.textContent = fullDateLabel(item.date);
-          const description = document.createElement("div"); description.className = "booking-description"; description.textContent = item.description;
-          body.append(title, date, description);
-          if (item.username) {
-            const contact = document.createElement("a"); contact.className = "booking-contact";
-            contact.href = `https://t.me/${encodeURIComponent(item.username)}`; contact.target = "_blank"; contact.rel = "noopener noreferrer"; contact.textContent = `@${item.username}`;
-            body.append(contact);
-          }
-          const mark = document.createElement("div"); mark.className = "client-mark"; mark.textContent = item.kind === "block" ? "×" : (item.client || "К").trim().slice(0, 1).toLocaleUpperCase("ru");
-          card.append(timeBlock, body, mark); list.append(card);
+          if (!byDay.has(item.date)) byDay.set(item.date, []);
+          byDay.get(item.date).push(item);
+        });
+        byDay.forEach((items, day) => {
+          const group = document.createElement("article"); group.className = "booking-day";
+          const header = document.createElement("header"); header.className = "booking-day-head";
+          const title = document.createElement("span"); title.className = "booking-day-title"; title.textContent = fullDateLabel(day);
+          const count = document.createElement("span"); count.className = "booking-day-count"; count.textContent = `${items.length} ${plural(items.length, ["слот", "слота", "слотов"])}`;
+          header.append(title, count);
+          const slots = document.createElement("div"); slots.className = "booking-day-slots";
+          items.forEach((item) => {
+            const row = document.createElement("div"); row.className = "booking-slot";
+            const time = document.createElement("time"); time.className = "booking-slot-time"; time.textContent = item.time;
+            const detail = document.createElement("div"); detail.className = "booking-slot-detail";
+            const name = document.createElement("div"); name.className = "booking-slot-name"; name.textContent = item.client || "Блокировка администратора";
+            const note = document.createElement("div"); note.className = "booking-slot-note"; note.textContent = item.description || (item.username ? `@${item.username}` : "Без описания");
+            detail.append(name, note);
+            const badges = document.createElement("div"); badges.className = "booking-slot-badges";
+            const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блок" : "Клиент";
+            const importance = document.createElement("span"); importance.className = `importance-badge ${item.importance}`; importance.textContent = item.importance;
+            badges.append(kind, importance); row.append(time, detail, badges);
+            if (item.username) {
+              const contact = document.createElement("a"); contact.className = "booking-contact";
+              contact.href = `https://t.me/${encodeURIComponent(item.username)}`; contact.target = "_blank"; contact.rel = "noopener noreferrer"; contact.textContent = `@${item.username}`;
+              detail.append(contact);
+            }
+            slots.append(row);
+          });
+          group.append(header, slots); list.append(group);
         });
         if (visible.length < bookings.length) {
           const more = document.createElement("button"); more.className = "export-button"; more.style.margin = "10px auto 0"; more.textContent = "Показать ещё";
