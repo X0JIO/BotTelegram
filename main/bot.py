@@ -20,6 +20,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qsl, urlparse
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
@@ -51,6 +52,7 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip() or "https://bot-1794061166-8774
 WEBAPP_HOST = os.getenv("WEBAPP_HOST", "0.0.0.0").strip() or "0.0.0.0"
 WEBAPP_PORT = int(os.getenv("WEBAPP_PORT") or os.getenv("PORT", "3000"))
 WEBAPP_DIR = Path(__file__).resolve().parent / "webapp"
+APP_TIMEZONE = ZoneInfo(os.getenv("APP_TIMEZONE", "Europe/Moscow"))
 ADMIN_IDS = {
     int(value.strip())
     for value in os.getenv("ADMIN_IDS", "").split(",")
@@ -87,18 +89,33 @@ async def configure_bot_menu(bot: Bot) -> None:
         BotCommand(command="commands", description="Команды управления"),
         BotCommand(command="today", description="Настроить сегодняшний день"),
     ]
-    report_url = WEBAPP_URL.rstrip("/") + "/"
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     for admin_id in ADMIN_IDS:
         await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
-        # Для администратора системная кнопка Telegram открывает Mini App
-        # напрямую и не показывает устаревшую подпись «Меню».
-        menu_button = (
-            MenuButtonWebApp(text="Открыть сводку", web_app=WebAppInfo(url=report_url))
-            if urlparse(report_url).scheme == "https"
-            else MenuButtonCommands()
+        await configure_admin_menu_button(bot, admin_id)
+
+
+async def configure_admin_menu_button(bot: Bot, admin_id: int) -> None:
+    """Ставит администратору кнопку запуска Mini App и подтверждает настройку."""
+    report_url = WEBAPP_URL.rstrip("/") + "/"
+    if urlparse(report_url).scheme != "https":
+        await bot.set_chat_menu_button(chat_id=admin_id, menu_button=MenuButtonCommands())
+        logger.warning("WEBAPP_URL не HTTPS; кнопка сводки не настроена для admin_id=%s", admin_id)
+        return
+    try:
+        await bot.set_chat_menu_button(
+            chat_id=admin_id,
+            menu_button=MenuButtonWebApp(
+                text="Открыть сводку", web_app=WebAppInfo(url=report_url)
+            ),
         )
-        await bot.set_chat_menu_button(chat_id=admin_id, menu_button=menu_button)
-    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+        configured = await bot.get_chat_menu_button(chat_id=admin_id)
+        if isinstance(configured, MenuButtonWebApp):
+            logger.info("Кнопка Mini App настроена для администратора %s: %s", admin_id, configured.text)
+        else:
+            logger.error("Telegram не подтвердил кнопку Mini App для администратора %s: %s", admin_id, configured.type)
+    except TelegramAPIError as error:
+        logger.error("Не удалось настроить Mini App-кнопку для администратора %s: %s", admin_id, error)
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -322,6 +339,13 @@ def build_booking_report() -> tuple[bytes, int, int, list[tuple[str, int]]]:
                WHERE s.booked_by IS NOT NULL
                ORDER BY s.slot_date, s.slot_time"""
         ).fetchall()
+        report_now = datetime.now(APP_TIMEZONE).replace(tzinfo=None)
+        bookings = [
+            row for row in bookings
+            if datetime.combine(
+                date.fromisoformat(row["slot_date"]), time.fromisoformat(row["slot_time"])
+            ) >= report_now
+        ]
     finally:
         connection.close()
 
@@ -400,10 +424,11 @@ def validate_miniapp_init_data(init_data: str) -> Optional[int]:
 
 
 def get_miniapp_report_data() -> dict[str, object]:
+    """Возвращает только будущие занятые слоты для админской сводки."""
     connection = connect_db()
     try:
         rows = connection.execute(
-            """SELECT s.slot_date, s.slot_time, s.booked_by, s.description,
+            """SELECT s.id, s.slot_date, s.slot_time, s.booked_by, s.description,
                       s.importance, s.booked_name, s.booked_username,
                       COALESCE(b.booked_at, s.created_at) AS booked_at
                FROM slots AS s LEFT JOIN bookings AS b ON b.slot_id = s.id
@@ -416,17 +441,22 @@ def get_miniapp_report_data() -> dict[str, object]:
     by_day: dict[str, int] = {}
     by_time: dict[str, int] = {}
     bookings: list[dict[str, object]] = []
-    customer_count = 0
     admin_block_count = 0
+    customer_ids: set[int] = set()
+    report_now = datetime.now(APP_TIMEZONE).replace(tzinfo=None)
     for row in rows:
-        user_id = int(row["booked_by"])
         selected_day = date.fromisoformat(row["slot_date"])
+        if datetime.combine(selected_day, time.fromisoformat(row["slot_time"])) < report_now:
+            continue
+        user_id = int(row["booked_by"])
         is_block = user_id < 0
-        customer_count += int(not is_block)
+        if not is_block:
+            customer_ids.add(user_id)
         admin_block_count += int(is_block)
         by_day[row["slot_date"]] = by_day.get(row["slot_date"], 0) + 1
         by_time[row["slot_time"]] = by_time.get(row["slot_time"], 0) + 1
         bookings.append({
+            "slot_id": row["id"],
             "date": row["slot_date"],
             "weekday": WEEKDAYS[selected_day.weekday()],
             "time": row["slot_time"],
@@ -440,11 +470,11 @@ def get_miniapp_report_data() -> dict[str, object]:
         })
 
     return {
-        "generated_at": datetime.now().isoformat(timespec="minutes"),
+        "generated_at": datetime.now(APP_TIMEZONE).isoformat(timespec="minutes"),
         "summary": {
             "total": len(bookings),
             "days": len(by_day),
-            "customers": customer_count,
+            "customers": len(customer_ids),
             "blocks": admin_block_count,
         },
         "days": [
@@ -488,6 +518,97 @@ async def miniapp_report_api(request: web.Request) -> web.Response:
     return response
 
 
+def update_miniapp_booking(slot_id: int, description: str, importance: str) -> bool:
+    connection = connect_db()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        changed = connection.execute(
+            """UPDATE slots SET description = ?, importance = ?
+               WHERE id = ? AND booked_by IS NOT NULL""",
+            (description, importance, slot_id),
+        ).rowcount
+        if changed != 1:
+            connection.rollback()
+            return False
+        connection.commit()
+        return True
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def delete_miniapp_booking(slot_id: int) -> bool:
+    """Снимает бронь или админскую блокировку, освобождая один слот атомарно."""
+    connection = connect_db()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        slot = connection.execute(
+            "SELECT id FROM slots WHERE id = ? AND booked_by IS NOT NULL", (slot_id,)
+        ).fetchone()
+        if slot is None:
+            connection.rollback()
+            return False
+        connection.execute("DELETE FROM bookings WHERE slot_id = ?", (slot_id,))
+        connection.execute(
+            """UPDATE slots SET booked_by = NULL, description = NULL,
+                      importance = 'обычная', booked_name = NULL, booked_username = NULL
+               WHERE id = ?""",
+            (slot_id,),
+        )
+        connection.commit()
+        return True
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+async def miniapp_update_booking_api(request: web.Request) -> web.Response:
+    _, error = miniapp_admin_id(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, web.HTTPException):
+        return web.json_response({"error": "Некорректный формат запроса."}, status=400)
+    if not isinstance(payload, dict):
+        return web.json_response({"error": "Некорректные данные записи."}, status=400)
+    try:
+        slot_id = int(payload.get("slot_id", 0))
+    except (AttributeError, TypeError, ValueError):
+        return web.json_response({"error": "Не выбрана запись."}, status=400)
+    description = payload.get("description")
+    importance = payload.get("importance")
+    if not isinstance(description, str) or len(description.strip()) > MAX_BOOKING_DESCRIPTION_LENGTH:
+        return web.json_response({"error": "Описание должно содержать не более 500 символов."}, status=400)
+    if importance not in {"обычная", "важная", "срочная"}:
+        return web.json_response({"error": "Выберите корректную важность."}, status=400)
+    changed = await asyncio.to_thread(
+        update_miniapp_booking, slot_id, description.strip(), importance
+    )
+    if not changed:
+        return web.json_response({"error": "Запись уже снята или не найдена."}, status=404)
+    return web.json_response({"ok": True})
+
+
+async def miniapp_delete_booking_api(request: web.Request) -> web.Response:
+    _, error = miniapp_admin_id(request)
+    if error:
+        return error
+    try:
+        payload = await request.json()
+        slot_id = int(payload.get("slot_id", 0))
+    except (json.JSONDecodeError, web.HTTPException, AttributeError, TypeError, ValueError):
+        return web.json_response({"error": "Не удалось определить запись."}, status=400)
+    deleted = await asyncio.to_thread(delete_miniapp_booking, slot_id)
+    if not deleted:
+        return web.json_response({"error": "Запись уже снята или не найдена."}, status=404)
+    return web.json_response({"ok": True})
+
+
 async def miniapp_healthcheck(_: web.Request) -> web.Response:
     return web.json_response({"status": "ok"})
 
@@ -506,6 +627,8 @@ async def start_miniapp_server() -> Optional[web.AppRunner]:
     app = web.Application(client_max_size=32 * 1024)
     app.router.add_get(f"{base_path}/", miniapp_index)
     app.router.add_get(f"{base_path}/api/report", miniapp_report_api)
+    app.router.add_post(f"{base_path}/api/booking/update", miniapp_update_booking_api)
+    app.router.add_post(f"{base_path}/api/booking/delete", miniapp_delete_booking_api)
     app.router.add_get(f"{base_path}/healthz", miniapp_healthcheck)
     runner = web.AppRunner(app, access_log=logger)
     await runner.setup()
@@ -1020,6 +1143,8 @@ async def start_handler(message: Message) -> None:
     today = date.today()
     user_id = message.from_user.id
     is_admin = admin_only(user_id)
+    if is_admin:
+        await configure_admin_menu_button(message.bot, user_id)
     if message.from_user:
         logger.info("Получен /start от Telegram user_id=%s", user_id)
     old_screen = CALENDAR_SCREEN_IDS.get(user_id)
@@ -1183,7 +1308,7 @@ async def show_admin_report(target: Message | CallbackQuery) -> None:
     if WEBAPP_URL and urlparse(WEBAPP_URL).scheme == "https":
         report_buttons.append([
             InlineKeyboardButton(
-                text="✨ Открыть красивый отчёт",
+                text="📊 Открыть сводку",
                 web_app=WebAppInfo(url=WEBAPP_URL.rstrip("/") + "/"),
             )
         ])

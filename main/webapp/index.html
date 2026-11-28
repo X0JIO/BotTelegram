@@ -101,16 +101,34 @@
     .booking-contact { display: inline-block; margin-top: 7px; color: #52755e; font-size: 11px; font-weight: 650; text-decoration: none; }
     .booking-contact:hover { text-decoration: underline; }
     .booking-day { display: grid; gap: 7px; }
-    .booking-day-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 15px; border-radius: 15px; color: var(--green); background: #eaf2e7; }
+    details.booking-day { overflow: hidden; border: 1px solid rgba(226,232,226,.9); border-radius: 16px; background: #fff; }
+    .booking-day > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; color: var(--green); background: #eaf2e7; cursor: pointer; list-style: none; }
+    .booking-day > summary::-webkit-details-marker { display: none; }
+    .booking-day > summary::after { content: "＋ Записи дня"; color: #60786a; font-size: 10px; white-space: nowrap; }
+    .booking-day[open] > summary::after { content: "− Скрыть"; }
     .booking-day-title { font-size: 13px; font-weight: 760; }
     .booking-day-count { color: #60786a; font-size: 10px; white-space: nowrap; }
-    .booking-day-slots { display: grid; gap: 6px; }
+    .booking-day-slots { display: grid; gap: 6px; padding: 7px; }
     .booking-slot { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid rgba(226,232,226,.9); border-radius: 13px; background: var(--paper); }
     .booking-slot-time { color: var(--green); font-size: 12px; font-weight: 760; }
     .booking-slot-detail { min-width: 0; }
     .booking-slot-name { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .booking-slot-note { overflow: hidden; margin-top: 3px; color: #75827b; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
     .booking-slot-badges { display: flex; align-items: center; gap: 5px; }
+    .booking-slot-actions { display: flex; gap: 5px; grid-column: 2 / -1; }
+    .slot-action { min-height: 30px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--green); background: #f8faf7; font-size: 10px; font-weight: 700; cursor: pointer; }
+    .slot-action.delete { color: #a34440; }
+    .important-filter { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 13px; color: #7a8580; background: var(--paper); font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .important-filter.active { color: #8c521b; border-color: #f1d0a7; background: #fff5e8; }
+    dialog { width: min(430px, calc(100% - 30px)); padding: 0; border: 0; border-radius: 20px; color: var(--ink); box-shadow: 0 24px 70px rgba(10,30,23,.26); }
+    dialog::backdrop { background: rgba(13,28,24,.48); backdrop-filter: blur(3px); }
+    .dialog-body { display: grid; gap: 12px; padding: 22px; }
+    .dialog-title { margin: 0; font-size: 17px; }
+    .dialog-note { margin: -6px 0 2px; color: var(--muted); font-size: 12px; }
+    .dialog-label { display: grid; gap: 6px; color: #5e6c65; font-size: 11px; font-weight: 700; }
+    .dialog-label textarea, .dialog-label select { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
+    .dialog-label textarea { min-height: 92px; resize: vertical; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
     .client-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 11px; color: #346149; background: #eaf3e7; font-size: 11px; font-weight: 750; }
     .empty { padding: 34px 18px; border: 1px dashed #d7dfd8; border-radius: 20px; color: var(--muted); text-align: center; background: rgba(255,255,255,.6); }
     .empty-symbol { margin-bottom: 8px; color: #93b87e; font-size: 25px; }
@@ -130,7 +148,7 @@
       .section-row { align-items: flex-start; flex-direction: column; }
       .range-switch { max-width: 100%; }
       .range-btn { padding: 8px 10px; }
-      .bookings-head { flex-direction: row; align-items: center; }
+      .bookings-head { flex-direction: column; align-items: stretch; }
       .bookings-tools { width: 100%; }
       .search { flex: 1; width: 100%; min-width: 0; }
       .export-button { padding: 0 11px; }
@@ -188,6 +206,7 @@
         <h2 class="section-title">Записи по дням</h2>
         <div class="bookings-tools">
           <input class="search" id="search" type="search" placeholder="Поиск: имя, описание, время…" aria-label="Поиск по записям">
+          <button class="important-filter" id="important-filter" type="button" aria-pressed="false">⭐ Важные</button>
           <button class="export-button" id="export" title="Скачать таблицу CSV">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span class="export-label">Таблица</span>
@@ -215,10 +234,27 @@
     <div id="error" class="load-error" hidden></div>
   </main>
 
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form class="dialog-body" id="edit-form">
+      <h2 class="dialog-title" id="edit-title">Изменить запись</h2>
+      <p class="dialog-note" id="edit-date"></p>
+      <label class="dialog-label">Описание
+        <textarea id="edit-description" maxlength="500" required></textarea>
+      </label>
+      <label class="dialog-label">Важность
+        <select id="edit-importance"><option>обычная</option><option>важная</option><option>срочная</option></select>
+      </label>
+      <div class="dialog-actions">
+        <button class="slot-action" id="edit-cancel" type="button">Отмена</button>
+        <button class="export-button" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     (() => {
       const tg = window.Telegram?.WebApp;
-      const state = { data: null, range: "all", search: "", shown: 30 };
+      const state = { data: null, range: "all", search: "", importantOnly: false, shownDays: 30, editing: null };
       const $ = (selector) => document.querySelector(selector);
       const escapeCSV = (value) => {
         let text = value == null ? "" : String(value);
@@ -234,7 +270,19 @@
       });
       const safeText = (value) => value == null ? "" : String(value);
 
-      if (tg) { tg.ready(); tg.expand(); tg.BackButton?.show(); tg.BackButton?.onClick(() => tg.close()); }
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        try {
+          tg.setHeaderColor?.("#f3f5f2");
+          tg.setBackgroundColor?.("#f3f5f2");
+        } catch (_) { /* Оставляем тему Telegram по умолчанию на старых клиентах. */ }
+        if (typeof tg.requestFullscreen === "function" && (!tg.isVersionAtLeast || tg.isVersionAtLeast("8.0"))) {
+          try { tg.requestFullscreen(); } catch (_) { /* Старые клиенты используют режим expand. */ }
+        }
+        tg.BackButton?.show();
+        tg.BackButton?.onClick(() => tg.close());
+      }
 
       function fail(message) {
         $("#error").hidden = false;
@@ -262,7 +310,7 @@
           const payload = await response.json();
           if (!response.ok) throw new Error(payload.error || "Не удалось загрузить отчёт.");
           state.data = payload;
-          state.shown = 30;
+          state.shownDays = 30;
           render();
         } catch (error) {
           fail(error.message || "Не удалось связаться с сервером отчётов.");
@@ -284,6 +332,7 @@
           if (state.range === "30") inRange = selected >= today && selected < limit;
           if (state.range === "month") inRange = selected >= monthStart && selected < monthEnd;
           if (!inRange) return false;
+          if (state.importantOnly && item.importance === "обычная") return false;
           if (!state.search) return true;
           const haystack = [item.date, item.time, item.client, item.username, item.description, item.importance, item.kind].join(" ").toLocaleLowerCase("ru");
           return haystack.includes(state.search);
@@ -292,7 +341,7 @@
 
       function renderMetrics(bookings) {
         const days = new Set(bookings.map((item) => item.date));
-        const customers = bookings.filter((item) => item.kind !== "block").length;
+        const customers = new Set(bookings.filter((item) => item.kind !== "block").map((item) => item.user_id)).size;
         const blocks = bookings.length - customers;
         const values = [bookings.length, days.size, customers, blocks];
         const cards = $("#metrics").children;
@@ -352,22 +401,23 @@
 
       function renderBookings(bookings) {
         const list = $("#booking-list"); list.replaceChildren();
-        const visible = bookings.slice(0, state.shown);
-        $("#list-meta").textContent = `${bookings.length} ${plural(bookings.length, ["запись", "записи", "записей"])}`;
-        if (!visible.length) {
+        const dayCount = new Set(bookings.map((item) => item.date)).size;
+        $("#list-meta").textContent = `${bookings.length} ${plural(bookings.length, ["запись", "записи", "записей"])} · ${dayCount} ${plural(dayCount, ["день", "дня", "дней"])}`;
+        if (!bookings.length) {
           const empty = document.createElement("div"); empty.className = "empty";
           const icon = document.createElement("div"); icon.className = "empty-symbol"; icon.textContent = "✳";
           const message = document.createElement("div"); message.textContent = "Нет записей по выбранным условиям.";
           empty.append(icon, message); list.append(empty); return;
         }
         const byDay = new Map();
-        visible.forEach((item) => {
+        bookings.forEach((item) => {
           if (!byDay.has(item.date)) byDay.set(item.date, []);
           byDay.get(item.date).push(item);
         });
-        byDay.forEach((items, day) => {
-          const group = document.createElement("article"); group.className = "booking-day";
-          const header = document.createElement("header"); header.className = "booking-day-head";
+        const days = [...byDay.entries()].sort(([left], [right]) => left.localeCompare(right));
+        days.slice(0, state.shownDays).forEach(([day, items]) => {
+          const group = document.createElement("details"); group.className = "booking-day";
+          const header = document.createElement("summary");
           const title = document.createElement("span"); title.className = "booking-day-title"; title.textContent = fullDateLabel(day);
           const count = document.createElement("span"); count.className = "booking-day-count"; count.textContent = `${items.length} ${plural(items.length, ["слот", "слота", "слотов"])}`;
           header.append(title, count);
@@ -388,14 +438,58 @@
               contact.href = `https://t.me/${encodeURIComponent(item.username)}`; contact.target = "_blank"; contact.rel = "noopener noreferrer"; contact.textContent = `@${item.username}`;
               detail.append(contact);
             }
+            const actions = document.createElement("div"); actions.className = "booking-slot-actions";
+            const edit = document.createElement("button"); edit.className = "slot-action"; edit.type = "button"; edit.textContent = "✏️ Изменить";
+            edit.addEventListener("click", () => openEditor(item));
+            const remove = document.createElement("button"); remove.className = "slot-action delete"; remove.type = "button"; remove.textContent = "🗑 Снять запись";
+            remove.addEventListener("click", () => confirmDelete(item));
+            actions.append(edit, remove); row.append(actions);
             slots.append(row);
           });
           group.append(header, slots); list.append(group);
         });
-        if (visible.length < bookings.length) {
-          const more = document.createElement("button"); more.className = "export-button"; more.style.margin = "10px auto 0"; more.textContent = "Показать ещё";
-          more.addEventListener("click", () => { state.shown += 30; renderBookings(bookings); }); list.append(more);
+        if (state.shownDays < days.length) {
+          const more = document.createElement("button"); more.className = "export-button"; more.style.margin = "10px auto 0"; more.textContent = "Показать следующие дни";
+          more.addEventListener("click", () => { state.shownDays += 30; renderBookings(bookings); }); list.append(more);
         }
+      }
+
+      function openEditor(item) {
+        state.editing = item;
+        $("#edit-date").textContent = `${fullDateLabel(item.date)} · ${item.time} · ${item.client}`;
+        $("#edit-description").value = item.description === "Описание не задано" ? "" : item.description;
+        $("#edit-importance").value = item.importance;
+        $("#edit-dialog").showModal();
+      }
+
+      async function sendBookingAction(action, payload) {
+        const basePath = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
+        const response = await fetch(`${basePath}api/booking/${action}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": tg?.initData || "" },
+          body: JSON.stringify(payload), cache: "no-store"
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Не удалось изменить запись.");
+      }
+
+      function notify(message) {
+        if (tg?.showAlert) tg.showAlert(message);
+        else window.alert(message);
+      }
+
+      async function confirmDelete(item) {
+        const confirmed = await new Promise((resolve) => {
+          const prompt = `Снять запись ${item.date} в ${item.time}? Слот снова станет свободен.`;
+          if (tg?.showConfirm) tg.showConfirm(prompt, resolve);
+          else resolve(window.confirm(prompt));
+        });
+        if (!confirmed) return;
+        try {
+          await sendBookingAction("delete", { slot_id: item.slot_id });
+          await load();
+          notify("Запись снята, слот снова свободен.");
+        } catch (error) { notify(error.message); }
       }
 
       function render() {
@@ -421,9 +515,35 @@
 
       $("#refresh").addEventListener("click", load);
       $("#export").addEventListener("click", exportCSV);
-      $("#search").addEventListener("input", (event) => { state.search = event.target.value.trim().toLocaleLowerCase("ru"); state.shown = 30; render(); });
+      $("#search").addEventListener("input", (event) => { state.search = event.target.value.trim().toLocaleLowerCase("ru"); state.shownDays = 30; render(); });
+      $("#important-filter").addEventListener("click", (event) => {
+        state.importantOnly = !state.importantOnly;
+        event.currentTarget.classList.toggle("active", state.importantOnly);
+        event.currentTarget.setAttribute("aria-pressed", String(state.importantOnly));
+        state.shownDays = 30;
+        render();
+      });
+      $("#edit-cancel").addEventListener("click", () => $("#edit-dialog").close());
+      $("#edit-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!state.editing) return;
+        const submit = event.currentTarget.querySelector('[type="submit"]');
+        submit.disabled = true;
+        try {
+          await sendBookingAction("update", {
+            slot_id: state.editing.slot_id,
+            description: $("#edit-description").value,
+            importance: $("#edit-importance").value
+          });
+          $("#edit-dialog").close();
+          state.editing = null;
+          await load();
+          notify("Запись обновлена.");
+        } catch (error) { notify(error.message); }
+        finally { submit.disabled = false; }
+      });
       document.querySelectorAll(".range-btn").forEach((button) => button.addEventListener("click", () => {
-        state.range = button.dataset.range; state.shown = 30;
+        state.range = button.dataset.range; state.shownDays = 30;
         document.querySelectorAll(".range-btn").forEach((item) => item.classList.toggle("active", item === button));
         render();
       }));
