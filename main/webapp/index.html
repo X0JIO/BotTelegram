@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f3f5f2">
+  <title>Отчёт по броням</title>
+  <script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17211f;
+      --muted: #71807a;
+      --line: #e7ebe7;
+      --paper: #ffffff;
+      --canvas: #f3f5f2;
+      --green: #163d34;
+      --green-2: #28594d;
+      --mint: #d6f2c0;
+      --lime: #c8ed89;
+      --orange: #f5a564;
+      --red: #d96a66;
+      --shadow: 0 16px 38px rgba(25, 48, 40, .07);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); min-height: 100vh; }
+    button, input { font: inherit; }
+    button { -webkit-tap-highlight-color: transparent; }
+    .shell { width: min(1060px, 100%); margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 22px max(40px, env(safe-area-inset-bottom)); }
+    .topbar { display: flex; align-items: center; justify-content: space-between; margin: 3px 0 18px; }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; color: var(--green); background: var(--mint); font-weight: 800; font-size: 18px; }
+    .brand-label { font-size: 13px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+    .brand-caption { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .icon-button { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 15px; color: var(--green); background: var(--paper); cursor: pointer; box-shadow: 0 5px 14px rgba(30,50,42,.04); }
+    .icon-button:active { transform: scale(.96); }
+    .hero { position: relative; overflow: hidden; padding: 30px 32px; min-height: 202px; border-radius: 28px; color: #fff; background: radial-gradient(circle at 85% 22%, rgba(200,237,137,.32), transparent 25%), linear-gradient(125deg, #102a25, #28594d 74%, #386c58); box-shadow: 0 20px 45px rgba(22,61,52,.19); }
+    .hero::after { content: ""; position: absolute; width: 220px; height: 220px; right: -76px; bottom: -140px; border: 1px solid rgba(255,255,255,.15); border-radius: 50%; box-shadow: 0 0 0 28px rgba(255,255,255,.035), 0 0 0 58px rgba(255,255,255,.025); }
+    .eyebrow { color: #d1e5cb; font-size: 11px; letter-spacing: .15em; font-weight: 750; text-transform: uppercase; }
+    .hero h1 { position: relative; z-index: 1; margin: 12px 0 8px; max-width: 580px; font-size: clamp(30px, 6vw, 48px); line-height: 1.04; letter-spacing: -.045em; font-weight: 760; }
+    .hero p { position: relative; z-index: 1; margin: 0; color: rgba(239,248,242,.75); font-size: 14px; }
+    .hero-count { position: absolute; right: 30px; bottom: 24px; z-index: 1; color: var(--lime); font-size: 13px; font-weight: 700; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; margin: 16px 0; }
+    .metric { min-height: 113px; padding: 17px 18px; border: 1px solid rgba(226,232,226,.8); border-radius: 21px; background: var(--paper); box-shadow: 0 8px 24px rgba(25,48,40,.035); }
+    .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .metric-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--green-2); box-shadow: 0 0 0 4px #edf4ee; }
+    .metric:nth-child(2) .metric-dot { background: #7eaa55; box-shadow: 0 0 0 4px #f1f6e8; }
+    .metric:nth-child(3) .metric-dot { background: #e9a254; box-shadow: 0 0 0 4px #fff5e9; }
+    .metric:nth-child(4) .metric-dot { background: #7183c2; box-shadow: 0 0 0 4px #eff1fa; }
+    .metric-value { margin-top: 13px; font-size: 30px; letter-spacing: -.04em; line-height: 1; font-weight: 760; }
+    .metric-sub { margin-top: 7px; color: #98a19c; font-size: 11px; }
+    .section-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 26px 2px 12px; }
+    .section-title { margin: 0; font-size: 18px; letter-spacing: -.025em; font-weight: 740; }
+    .range-switch { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+    .range-btn { padding: 8px 11px; border: 0; border-radius: 10px; color: #82908a; background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .range-btn.active { color: #fff; background: var(--green); box-shadow: 0 3px 9px rgba(22,61,52,.17); }
+    .charts { display: grid; grid-template-columns: 1.25fr .75fr; gap: 14px; }
+    .panel { min-width: 0; padding: 20px; border: 1px solid rgba(226,232,226,.8); border-radius: 23px; background: var(--paper); box-shadow: 0 8px 24px rgba(25,48,40,.035); }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 18px; }
+    .panel-title { margin: 0; font-size: 14px; font-weight: 740; }
+    .panel-note { margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .tiny-badge { padding: 6px 9px; border-radius: 9px; color: var(--green-2); background: #eff6ec; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .day-chart { display: flex; align-items: end; gap: 9px; min-height: 138px; padding-top: 12px; border-bottom: 1px solid var(--line); }
+    .day-column { display: flex; flex: 1; min-width: 0; height: 126px; flex-direction: column; align-items: center; justify-content: end; gap: 8px; }
+    .day-count { color: var(--green); font-size: 10px; font-weight: 750; }
+    .day-bar { width: min(30px, 70%); min-height: 4px; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, #9ccc72, #28594d); transition: height .25s ease; }
+    .day-label { width: 100%; overflow: hidden; color: #8d9892; font-size: 9px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+    .hour-list { display: grid; gap: 13px; }
+    .hour-row { display: grid; grid-template-columns: 44px 1fr 24px; align-items: center; gap: 9px; }
+    .hour-label { color: #697871; font-size: 11px; font-weight: 650; }
+    .hour-track { height: 8px; overflow: hidden; border-radius: 20px; background: #eef1ed; }
+    .hour-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a4cf78, #28594d); }
+    .hour-value { color: #8b9690; font-size: 10px; text-align: right; }
+    .bookings-head { align-items: center; margin-top: 28px; }
+    .bookings-tools { display: flex; align-items: center; gap: 9px; }
+    .search { width: min(265px, 42vw); height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 13px; outline: none; color: var(--ink); background: var(--paper); font-size: 12px; }
+    .search:focus { border-color: #8bad8b; box-shadow: 0 0 0 3px rgba(139,173,139,.15); }
+    .export-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 13px; border: 0; border-radius: 13px; color: var(--green); background: var(--mint); font-size: 11px; font-weight: 740; cursor: pointer; white-space: nowrap; }
+    .list-meta { margin: -3px 2px 10px; color: var(--muted); font-size: 11px; }
+    .booking-list { display: grid; gap: 9px; }
+    .booking-card { display: grid; grid-template-columns: 66px minmax(0,1fr) auto; align-items: start; gap: 14px; padding: 15px 16px; border: 1px solid rgba(226,232,226,.9); border-radius: 19px; background: var(--paper); transition: transform .15s ease, box-shadow .15s ease; }
+    .booking-card:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+    .time-block { display: grid; place-items: center; min-height: 57px; border-radius: 14px; color: var(--green); background: #eff6ec; font-size: 14px; font-weight: 760; }
+    .booking-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .booking-name { font-size: 13px; font-weight: 740; }
+    .kind-badge, .importance-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 3px 7px; border-radius: 7px; font-size: 9px; font-weight: 700; }
+    .kind-badge { color: #52755e; background: #eef5e9; }
+    .kind-badge.block { color: #876b3b; background: #fff5df; }
+    .importance-badge { color: #7a8580; background: #f1f3f1; }
+    .importance-badge.важная { color: #a1682d; background: #fff1df; }
+    .importance-badge.срочная { color: #b84f4c; background: #fff0ee; }
+    .booking-date { margin-top: 5px; color: #75827b; font-size: 11px; }
+    .booking-description { margin-top: 7px; color: #59675f; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .booking-contact { display: inline-block; margin-top: 7px; color: #52755e; font-size: 11px; font-weight: 650; text-decoration: none; }
+    .booking-contact:hover { text-decoration: underline; }
+    .client-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 11px; color: #346149; background: #eaf3e7; font-size: 11px; font-weight: 750; }
+    .empty { padding: 34px 18px; border: 1px dashed #d7dfd8; border-radius: 20px; color: var(--muted); text-align: center; background: rgba(255,255,255,.6); }
+    .empty-symbol { margin-bottom: 8px; color: #93b87e; font-size: 25px; }
+    .load-error { margin-top: 20px; padding: 18px; border: 1px solid #f0d1ce; border-radius: 17px; color: #8e4b48; background: #fff4f2; font-size: 13px; line-height: 1.5; }
+    .load-error button { margin-top: 12px; padding: 9px 12px; border: 0; border-radius: 10px; color: #fff; background: #a94d49; font-weight: 700; cursor: pointer; }
+    .skeleton { height: 15px; border-radius: 9px; background: linear-gradient(90deg,#edf0ec,#f8f9f8,#edf0ec); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .footer { padding: 22px 4px 4px; color: #97a19b; font-size: 10px; text-align: center; }
+    @media (max-width: 760px) {
+      .shell { padding-left: 15px; padding-right: 15px; }
+      .hero { min-height: 184px; padding: 25px 23px; border-radius: 24px; }
+      .hero-count { right: 22px; bottom: 20px; }
+      .metrics { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .metric { min-height: 102px; padding: 14px; border-radius: 18px; }
+      .metric-value { font-size: 27px; }
+      .charts { grid-template-columns: 1fr; }
+      .section-row { align-items: flex-start; flex-direction: column; }
+      .range-switch { max-width: 100%; }
+      .range-btn { padding: 8px 10px; }
+      .bookings-head { flex-direction: row; align-items: center; }
+      .bookings-tools { width: 100%; }
+      .search { flex: 1; width: 100%; min-width: 0; }
+      .export-button { padding: 0 11px; }
+      .booking-card { grid-template-columns: 54px minmax(0,1fr) 26px; gap: 10px; padding: 12px; border-radius: 17px; }
+      .time-block { min-height: 51px; font-size: 12px; }
+      .client-mark { width: 26px; height: 26px; }
+    }
+    @media (max-width: 390px) {
+      .brand-label { font-size: 12px; }
+      .range-btn { padding: 8px 7px; font-size: 10px; }
+      .section-title { font-size: 17px; }
+      .booking-name { font-size: 12px; }
+      .export-button .export-label { display: none; }
+      .export-button { width: 40px; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">К</div>
+        <div><div class="brand-label">Календарик</div><div class="brand-caption">Панель администратора</div></div>
+      </div>
+      <button class="icon-button" id="refresh" aria-label="Обновить отчёт" title="Обновить">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9a7 7 0 0 1 11.9-2L20 12M4 12l2.6 5a7 7 0 0 0 11.9-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow" id="report-date">ОТЧЁТ · ЗАГРУЗКА</div>
+      <h1>Брони<br>в одном месте</h1>
+      <p>Расписание, занятость и клиенты — наглядно и без лишних сообщений.</p>
+      <div class="hero-count" id="hero-count">Подготовка отчёта…</div>
+    </section>
+
+    <section class="metrics" id="metrics" aria-label="Основные показатели">
+      <article class="metric"><div class="metric-head">Всего записей <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:58px"></div><div class="metric-sub">Брони и блокировки</div></article>
+      <article class="metric"><div class="metric-head">Дней занято <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:42px"></div><div class="metric-sub">С активными записями</div></article>
+      <article class="metric"><div class="metric-head">Клиенты <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:48px"></div><div class="metric-sub">Подтверждённые брони</div></article>
+      <article class="metric"><div class="metric-head">Блокировки <span class="metric-dot"></span></div><div class="metric-value skeleton" style="width:38px"></div><div class="metric-sub">Время закрыто админом</div></article>
+    </section>
+
+    <div id="content" hidden>
+      <section class="section-row">
+        <h2 class="section-title">Загрузка расписания</h2>
+        <div class="range-switch" role="group" aria-label="Период отчёта">
+          <button class="range-btn active" data-range="all">Все даты</button>
+          <button class="range-btn" data-range="30">30 дней</button>
+          <button class="range-btn" data-range="month">Этот месяц</button>
+        </div>
+      </section>
+
+      <section class="charts">
+        <article class="panel">
+          <div class="panel-head"><div><h3 class="panel-title">Брони по дням</h3><div class="panel-note" id="day-note">Динамика записей</div></div><span class="tiny-badge" id="day-badge">0 дней</span></div>
+          <div class="day-chart" id="day-chart"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><h3 class="panel-title">Популярное время</h3><div class="panel-note">Записи по часам</div></div><span class="tiny-badge">Слоты</span></div>
+          <div class="hour-list" id="hour-list"></div>
+        </article>
+      </section>
+
+      <section class="section-row bookings-head">
+        <h2 class="section-title">Список записей</h2>
+        <div class="bookings-tools">
+          <input class="search" id="search" type="search" placeholder="Имя, описание, дата…" aria-label="Поиск по записям">
+          <button class="export-button" id="export" title="Скачать CSV">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="export-label">CSV</span>
+          </button>
+        </div>
+      </section>
+      <div class="list-meta" id="list-meta"></div>
+      <section class="booking-list" id="booking-list" aria-live="polite"></section>
+      <div class="footer" id="footer"></div>
+    </div>
+    <div id="error" class="load-error" hidden></div>
+  </main>
+
+  <script>
+    (() => {
+      const tg = window.Telegram?.WebApp;
+      const state = { data: null, range: "all", search: "", shown: 30 };
+      const $ = (selector) => document.querySelector(selector);
+      const escapeCSV = (value) => {
+        let text = value == null ? "" : String(value);
+        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+        return `"${text.replaceAll('"', '""')}"`;
+      };
+      const parseLocalDate = (value) => new Date(`${value}T00:00:00`);
+      const dateLabel = (value, withWeekday = true) => parseLocalDate(value).toLocaleDateString("ru-RU", {
+        ...(withWeekday ? { weekday: "short" } : {}), day: "numeric", month: "short"
+      });
+      const fullDateLabel = (value) => parseLocalDate(value).toLocaleDateString("ru-RU", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric"
+      });
+      const safeText = (value) => value == null ? "" : String(value);
+
+      if (tg) { tg.ready(); tg.expand(); tg.BackButton?.show(); tg.BackButton?.onClick(() => tg.close()); }
+
+      function fail(message) {
+        $("#error").hidden = false;
+        $("#error").replaceChildren();
+        const text = document.createElement("div");
+        text.textContent = message;
+        const retry = document.createElement("button");
+        retry.textContent = "Попробовать ещё раз";
+        retry.addEventListener("click", load);
+        $("#error").append(text, retry);
+      }
+
+      async function load() {
+        $("#error").hidden = true;
+        if (!tg?.initData) {
+          fail("Откройте отчёт из кнопки Telegram-бота. Данные Mini App нельзя проверить в обычном браузере.");
+          return;
+        }
+        $("#refresh").style.opacity = ".55";
+        try {
+          const response = await fetch(`${location.pathname.endsWith("/") ? location.pathname : location.pathname + "/"}api/report`, {
+            headers: { "X-Telegram-Init-Data": tg.initData },
+            cache: "no-store"
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || "Не удалось загрузить отчёт.");
+          state.data = payload;
+          state.shown = 30;
+          render();
+        } catch (error) {
+          fail(error.message || "Не удалось связаться с сервером отчётов.");
+        } finally {
+          $("#refresh").style.opacity = "1";
+        }
+      }
+
+      function filteredBookings() {
+        if (!state.data) return [];
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const limit = new Date(today); limit.setDate(limit.getDate() + 30);
+        return state.data.bookings.filter((item) => {
+          const selected = parseLocalDate(item.date);
+          let inRange = true;
+          if (state.range === "30") inRange = selected >= today && selected < limit;
+          if (state.range === "month") inRange = selected >= monthStart && selected < monthEnd;
+          if (!inRange) return false;
+          if (!state.search) return true;
+          const haystack = [item.date, item.time, item.client, item.username, item.description, item.importance, item.kind].join(" ").toLocaleLowerCase("ru");
+          return haystack.includes(state.search);
+        });
+      }
+
+      function renderMetrics(bookings) {
+        const summary = state.data.summary;
+        const values = [summary.total, summary.days, summary.customers, summary.blocks];
+        const cards = $("#metrics").children;
+        [...cards].forEach((card, index) => {
+          const value = card.querySelector(".metric-value");
+          value.classList.remove("skeleton"); value.removeAttribute("style");
+          value.textContent = new Intl.NumberFormat("ru-RU").format(values[index]);
+        });
+        $("#hero-count").textContent = `${summary.total} ${plural(summary.total, ["активная запись", "активные записи", "активных записей"])}`;
+        $("#report-date").textContent = `ОТЧЁТ · ОБНОВЛЁН ${new Date(state.data.generated_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+        $("#footer").textContent = `В списке ${bookings.length} из ${state.data.bookings.length} записей · данные доступны только администраторам`;
+      }
+
+      function plural(value, forms) {
+        const n = Math.abs(value) % 100, n1 = n % 10;
+        if (n > 10 && n < 20) return forms[2];
+        if (n1 > 1 && n1 < 5) return forms[1];
+        if (n1 === 1) return forms[0];
+        return forms[2];
+      }
+
+      function renderCharts(bookings) {
+        const days = new Map(); const hours = new Map();
+        bookings.forEach((item) => {
+          days.set(item.date, (days.get(item.date) || 0) + 1);
+          hours.set(item.time, (hours.get(item.time) || 0) + 1);
+        });
+        const dayEntries = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-8);
+        const maxDay = Math.max(1, ...dayEntries.map(([, count]) => count));
+        const dayChart = $("#day-chart"); dayChart.replaceChildren();
+        if (!dayEntries.length) {
+          const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = "За этот период записей нет."; dayChart.append(empty);
+        } else dayEntries.forEach(([day, count]) => {
+          const column = document.createElement("div"); column.className = "day-column";
+          const number = document.createElement("span"); number.className = "day-count"; number.textContent = count;
+          const bar = document.createElement("div"); bar.className = "day-bar"; bar.style.height = `${Math.max(7, count / maxDay * 84)}px`;
+          const label = document.createElement("span"); label.className = "day-label"; label.textContent = dateLabel(day, false);
+          column.append(number, bar, label); dayChart.append(column);
+        });
+        $("#day-badge").textContent = `${days.size} ${plural(days.size, ["день", "дня", "дней"])}`;
+        $("#day-note").textContent = state.range === "all" ? "Последние дни с активными бронями" : "Записи за выбранный период";
+
+        const hourList = $("#hour-list"); hourList.replaceChildren();
+        const hourEntries = [...hours.entries()].sort(([a], [b]) => a.localeCompare(b));
+        const maxHour = Math.max(1, ...hourEntries.map(([, count]) => count));
+        if (!hourEntries.length) {
+          const empty = document.createElement("div"); empty.className = "empty"; empty.textContent = "Нет записей"; hourList.append(empty);
+        } else hourEntries.forEach(([hour, count]) => {
+          const row = document.createElement("div"); row.className = "hour-row";
+          const label = document.createElement("span"); label.className = "hour-label"; label.textContent = hour;
+          const track = document.createElement("div"); track.className = "hour-track";
+          const fill = document.createElement("div"); fill.className = "hour-fill"; fill.style.width = `${Math.max(4, count / maxHour * 100)}%`; track.append(fill);
+          const amount = document.createElement("span"); amount.className = "hour-value"; amount.textContent = count;
+          row.append(label, track, amount); hourList.append(row);
+        });
+      }
+
+      function renderBookings(bookings) {
+        const list = $("#booking-list"); list.replaceChildren();
+        const visible = bookings.slice(0, state.shown);
+        $("#list-meta").textContent = `${bookings.length} ${plural(bookings.length, ["запись", "записи", "записей"])}`;
+        if (!visible.length) {
+          const empty = document.createElement("div"); empty.className = "empty";
+          const icon = document.createElement("div"); icon.className = "empty-symbol"; icon.textContent = "✳";
+          const message = document.createElement("div"); message.textContent = "Нет записей по выбранным условиям.";
+          empty.append(icon, message); list.append(empty); return;
+        }
+        visible.forEach((item) => {
+          const card = document.createElement("article"); card.className = "booking-card";
+          const timeBlock = document.createElement("div"); timeBlock.className = "time-block"; timeBlock.textContent = item.time;
+          const body = document.createElement("div");
+          const title = document.createElement("div"); title.className = "booking-title-row";
+          const name = document.createElement("span"); name.className = "booking-name"; name.textContent = item.client;
+          const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блокировка" : "Клиент";
+          const importance = document.createElement("span"); importance.className = `importance-badge ${item.importance}`; importance.textContent = item.importance;
+          title.append(name, kind, importance);
+          const date = document.createElement("div"); date.className = "booking-date"; date.textContent = fullDateLabel(item.date);
+          const description = document.createElement("div"); description.className = "booking-description"; description.textContent = item.description;
+          body.append(title, date, description);
+          if (item.username) {
+            const contact = document.createElement("a"); contact.className = "booking-contact";
+            contact.href = `https://t.me/${encodeURIComponent(item.username)}`; contact.target = "_blank"; contact.rel = "noopener noreferrer"; contact.textContent = `@${item.username}`;
+            body.append(contact);
+          }
+          const mark = document.createElement("div"); mark.className = "client-mark"; mark.textContent = item.kind === "block" ? "×" : (item.client || "К").trim().slice(0, 1).toLocaleUpperCase("ru");
+          card.append(timeBlock, body, mark); list.append(card);
+        });
+        if (visible.length < bookings.length) {
+          const more = document.createElement("button"); more.className = "export-button"; more.style.margin = "10px auto 0"; more.textContent = "Показать ещё";
+          more.addEventListener("click", () => { state.shown += 30; renderBookings(bookings); }); list.append(more);
+        }
+      }
+
+      function render() {
+        const bookings = filteredBookings();
+        renderMetrics(bookings); renderCharts(bookings); renderBookings(bookings);
+        $("#content").hidden = false;
+      }
+
+      function exportCSV() {
+        const bookings = filteredBookings();
+        const rows = [["Дата", "День недели", "Время", "Тип", "Важность", "Описание", "Имя клиента", "Username", "Telegram ID", "Дата записи"]];
+        bookings.forEach((item) => rows.push([
+          item.date, item.weekday, item.time, item.kind === "block" ? "Блокировка администратора" : "Бронь клиента",
+          item.importance, item.description, item.client, item.username, item.user_id || "", item.booked_at
+        ]));
+        const csv = "\uFEFF" + rows.map((row) => row.map(escapeCSV).join(";")).join("\r\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `booking-report-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+
+      $("#refresh").addEventListener("click", load);
+      $("#export").addEventListener("click", exportCSV);
+      $("#search").addEventListener("input", (event) => { state.search = event.target.value.trim().toLocaleLowerCase("ru"); state.shown = 30; render(); });
+      document.querySelectorAll(".range-btn").forEach((button) => button.addEventListener("click", () => {
+        state.range = button.dataset.range; state.shown = 30;
+        document.querySelectorAll(".range-btn").forEach((item) => item.classList.toggle("active", item === button));
+        render();
+      }));
+      load();
+    })();
+  </script>
+</body>
+</html>

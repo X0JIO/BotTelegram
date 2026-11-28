@@ -5,17 +5,23 @@ from __future__ import annotations
 import asyncio
 import calendar
 import csv
+import hashlib
+import hmac
 import html
 import io
+import json
 import logging
 import os
 import random
 import sqlite3
 import socket
+import time as system_time
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
+from urllib.parse import parse_qsl, urlparse
 
+from aiohttp import web
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNetworkError
 from aiogram.filters import CommandStart
@@ -32,6 +38,7 @@ from aiogram.types import (
     Message,
     MenuButtonCommands,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 from dotenv import load_dotenv
 
@@ -39,6 +46,10 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 DB_PATH = Path(os.getenv("DB_PATH", "data/bookings.sqlite3"))
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip() or "https://bot-1794061166-8774-xojio.bothost.tech/"
+WEBAPP_HOST = os.getenv("WEBAPP_HOST", "0.0.0.0").strip() or "0.0.0.0"
+WEBAPP_PORT = int(os.getenv("PORT") or os.getenv("WEBAPP_PORT", "8080"))
+WEBAPP_DIR = Path(__file__).resolve().parent / "webapp"
 ADMIN_IDS = {
     int(value.strip())
     for value in os.getenv("ADMIN_IDS", "").split(",")
@@ -344,6 +355,154 @@ def build_booking_report() -> tuple[bytes, int, int, list[tuple[str, int]]]:
             user_id if user_id > 0 else "", safe_cell(booking["booked_at"]),
         ])
     return output.getvalue().encode("utf-8-sig"), len(bookings), len(daily), hourly
+
+
+def validate_miniapp_init_data(init_data: str) -> Optional[int]:
+    """Проверяет подпись Telegram и возвращает подтверждённый ID пользователя."""
+    if not init_data or len(init_data) > 16_384 or not BOT_TOKEN:
+        return None
+    try:
+        pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True)
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            return None
+        received_hash = values.pop("hash", "")
+        if len(received_hash) != 64:
+            return None
+        data_check_string = "\n".join(
+            f"{key}={value}" for key, value in sorted(values.items())
+        )
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        expected_hash = hmac.new(
+            secret_key, data_check_string.encode(), hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(expected_hash, received_hash):
+            return None
+        auth_date = int(values.get("auth_date", "0"))
+        now = int(system_time.time())
+        if auth_date <= 0 or auth_date > now + 60 or now - auth_date > 86_400:
+            return None
+        user = json.loads(values.get("user", "{}"))
+        user_id = int(user["id"])
+        return user_id if user_id > 0 else None
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def get_miniapp_report_data() -> dict[str, object]:
+    connection = connect_db()
+    try:
+        rows = connection.execute(
+            """SELECT s.slot_date, s.slot_time, s.booked_by, s.description,
+                      s.importance, s.booked_name, s.booked_username,
+                      COALESCE(b.booked_at, s.created_at) AS booked_at
+               FROM slots AS s LEFT JOIN bookings AS b ON b.slot_id = s.id
+               WHERE s.booked_by IS NOT NULL
+               ORDER BY s.slot_date, s.slot_time"""
+        ).fetchall()
+    finally:
+        connection.close()
+
+    by_day: dict[str, int] = {}
+    by_time: dict[str, int] = {}
+    bookings: list[dict[str, object]] = []
+    customer_count = 0
+    admin_block_count = 0
+    for row in rows:
+        user_id = int(row["booked_by"])
+        selected_day = date.fromisoformat(row["slot_date"])
+        is_block = user_id < 0
+        customer_count += int(not is_block)
+        admin_block_count += int(is_block)
+        by_day[row["slot_date"]] = by_day.get(row["slot_date"], 0) + 1
+        by_time[row["slot_time"]] = by_time.get(row["slot_time"], 0) + 1
+        bookings.append({
+            "date": row["slot_date"],
+            "weekday": WEEKDAYS[selected_day.weekday()],
+            "time": row["slot_time"],
+            "kind": "block" if is_block else "booking",
+            "importance": row["importance"],
+            "description": row["description"] or "Описание не задано",
+            "client": "Блокировка администратора" if is_block else (row["booked_name"] or "Клиент"),
+            "username": row["booked_username"] or "",
+            "user_id": user_id if not is_block else None,
+            "booked_at": row["booked_at"] or "",
+        })
+
+    return {
+        "generated_at": datetime.now().isoformat(timespec="minutes"),
+        "summary": {
+            "total": len(bookings),
+            "days": len(by_day),
+            "customers": customer_count,
+            "blocks": admin_block_count,
+        },
+        "days": [
+            {"date": day_value, "weekday": WEEKDAYS[date.fromisoformat(day_value).weekday()], "count": count}
+            for day_value, count in sorted(by_day.items())
+        ],
+        "hours": [{"time": slot_time, "count": count} for slot_time, count in sorted(by_time.items())],
+        "bookings": bookings,
+    }
+
+
+def miniapp_admin_id(request: web.Request) -> tuple[Optional[int], Optional[web.Response]]:
+    user_id = validate_miniapp_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    if user_id is None:
+        return None, web.json_response({"error": "Не удалось подтвердить Telegram-пользователя."}, status=401)
+    if not admin_only(user_id):
+        return None, web.json_response({"error": "Отчёт доступен только администраторам."}, status=403)
+    return user_id, None
+
+
+async def miniapp_index(request: web.Request) -> web.StreamResponse:
+    response = web.FileResponse(WEBAPP_DIR / "index.html")
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' https://telegram.org 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+        "font-src 'self' data:"
+    )
+    return response
+
+
+async def miniapp_report_api(request: web.Request) -> web.Response:
+    _, error = miniapp_admin_id(request)
+    if error:
+        return error
+    payload = await asyncio.to_thread(get_miniapp_report_data)
+    response = web.json_response(payload, dumps=lambda value: json.dumps(value, ensure_ascii=False))
+    response.headers["Cache-Control"] = "no-store, private"
+    return response
+
+
+async def miniapp_healthcheck(_: web.Request) -> web.Response:
+    return web.json_response({"status": "ok"})
+
+
+async def start_miniapp_server() -> Optional[web.AppRunner]:
+    if not WEBAPP_URL:
+        logger.warning("WEBAPP_URL не задан; кнопка отчёта откроет CSV вместо Mini App")
+        return None
+    parsed_url = urlparse(WEBAPP_URL)
+    if parsed_url.scheme != "https" or not parsed_url.hostname:
+        raise RuntimeError("WEBAPP_URL должен быть публичным HTTPS URL")
+    if not (WEBAPP_DIR / "index.html").is_file():
+        raise RuntimeError(f"Не найден интерфейс отчёта: {WEBAPP_DIR / 'index.html'}")
+
+    base_path = parsed_url.path.rstrip("/")
+    app = web.Application(client_max_size=32 * 1024)
+    app.router.add_get(f"{base_path}/", miniapp_index)
+    app.router.add_get(f"{base_path}/api/report", miniapp_report_api)
+    app.router.add_get(f"{base_path}/healthz", miniapp_healthcheck)
+    runner = web.AppRunner(app, access_log=logger)
+    await runner.setup()
+    site = web.TCPSite(runner, host=WEBAPP_HOST, port=WEBAPP_PORT)
+    await site.start()
+    logger.info("Mini App server запущен на %s:%s%s", WEBAPP_HOST, WEBAPP_PORT, base_path or "/")
+    return runner
 
 
 def book_slot(
@@ -998,15 +1157,37 @@ async def admin_report_callback(callback: CallbackQuery) -> None:
         return
     ADMIN_SCREEN_IDS[callback.from_user.id] = (callback.message.chat.id, callback.message.message_id)
     await callback.answer()
+    report_buttons: list[list[InlineKeyboardButton]] = []
+    if WEBAPP_URL and urlparse(WEBAPP_URL).scheme == "https":
+        report_buttons.append([
+            InlineKeyboardButton(
+                text="✨ Открыть красивый отчёт",
+                web_app=WebAppInfo(url=WEBAPP_URL.rstrip("/") + "/"),
+            )
+        ])
+    else:
+        report_buttons.append([
+            InlineKeyboardButton(text="⚠️ Настроить Mini App", callback_data="admin:report:setup")
+        ])
+    report_buttons.extend([
+        [InlineKeyboardButton(text="📥 Скачать CSV-отчёт", callback_data="admin:report:download")],
+        [InlineKeyboardButton(text="🔙 Назад к управлению", callback_data="admin:panel")],
+    ])
     await callback.message.edit_text(
         "📊 Отчёт по броням\n\n"
-        "CSV содержит активные брони и блокировки, сводку по каждой дате, "
-        "загрузку по каждому времени и подробный список записей.\n\n"
-        "Файл можно открыть в Excel.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📥 Сформировать CSV-отчёт", callback_data="admin:report:download")],
-            [InlineKeyboardButton(text="🔙 Назад к управлению", callback_data="admin:panel")],
-        ]),
+        "Откройте интерактивную панель, чтобы посмотреть динамику по дням и времени, "
+        "найти бронь и скачать таблицу.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=report_buttons),
+    )
+
+
+@router.callback_query(F.data == "admin:report:setup")
+async def admin_report_setup_callback(callback: CallbackQuery) -> None:
+    if not await require_admin(callback):
+        return
+    await callback.answer(
+        "Для запуска Mini App нужен публичный HTTPS адрес в WEBAPP_URL и настроенный HTTPS reverse proxy.",
+        show_alert=True,
     )
 
 
@@ -1790,7 +1971,9 @@ async def main() -> None:
     dispatcher = Dispatcher()
     dispatcher.include_router(router)
     logger.info("Бот запускается; выполняю подключение к Telegram")
+    web_runner: Optional[web.AppRunner] = None
     try:
+        web_runner = await start_miniapp_server()
         delay = 2
         while True:
             try:
@@ -1808,6 +1991,8 @@ async def main() -> None:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 60)
     finally:
+        if web_runner is not None:
+            await web_runner.cleanup()
         await bot.session.close()
 
 

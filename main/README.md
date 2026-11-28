@@ -17,7 +17,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set `BOT_TOKEN` to your token, then start the bot:
+Edit `.env` and set `BOT_TOKEN` and `ADMIN_IDS`, then start the bot:
 
 ```powershell
 python bot.py
@@ -29,7 +29,11 @@ Set `ADMIN_IDS` in `.env` to the numeric Telegram user ID(s) allowed to manage b
 
 Системная кнопка **Menu** Telegram показывает команды: клиентам — календарь и помощь, администраторам — также управление и список команд. После `/start` командами можно пользоваться из этого меню. В личном чате бот удаляет входящие сообщения пользователя после получения, а интерфейс обновляет на месте.
 
-After `/start`, the persistent keyboard contains **🗓 Управление календарём** for administrators (or **📅 Календарь** for clients) and **📖 Помощь**. Administrators open the native Telegram **Menu** button for commands; `/commands` opens the guided management actions. Each stage has an in-chat back control. Missing dates are filled with free slots when their month is opened, so the calendar continues beyond its initial schedule horizon. The separate **📊 Отчёт по броням** section creates a CSV with active bookings and admin blocks, grouped by date and time and with a row for each booking. Slot cards contain description, importance, blocking, and release controls; releasing a slot or a whole day asks for confirmation. Importance values are `обычная`, `важная`, and `срочная`.
+After `/start`, the persistent keyboard contains **🗓 Управление календарём** for administrators (or **📅 Календарь** for clients) and **📖 Помощь**. Administrators open the native Telegram **Menu** button for commands; `/commands` opens the guided management actions. Each stage has an in-chat back control. Missing dates are filled with free slots when their month is opened, so the calendar continues beyond its initial schedule horizon. The separate **📊 Отчёт по броням** section opens the Mini App; a CSV export contains active bookings and admin blocks grouped by date and time. Slot cards contain description, importance, blocking, and release controls; releasing a slot or a whole day asks for confirmation. Importance values are `обычная`, `важная`, and `срочная`.
+
+### Mini App report
+
+The admin report opens a responsive Telegram Mini App with KPI cards, charts by day and time, date filters, search, booking details, and CSV export. `WEBAPP_URL` defaults to the Bothost URL; set it in `.env` only if the public address changes. Bothost requires the server to bind to `0.0.0.0` and the port supplied in `PORT`; locally it defaults to `127.0.0.1:8080`. The API verifies Telegram's signed `initData` and the administrator ID before returning booking details. If the public URL is not enabled in the hosting panel, configure the domain and port there to match `PORT`.
 
 ## Production notes
 
