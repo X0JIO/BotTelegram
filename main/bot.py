@@ -58,7 +58,7 @@ ADMIN_IDS = {
     for value in os.getenv("ADMIN_IDS", "").split(",")
     if value.strip().isdigit()
 }
-WORKING_HOURS = ("10:00", "11:00", "12:00", "14:00", "15:00", "16:00", "17:00", "18:00")
+WORKING_HOURS = ("10:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00")
 SLOT_COLUMNS = 2
 PENDING_ADMIN_DESCRIPTION: dict[int, tuple[str, str, int, int]] = {}
 PENDING_BOOKING_DESCRIPTION: dict[int, tuple[str, Optional[str], int, int, int]] = {}
@@ -247,6 +247,25 @@ def init_db() -> None:
             connection.executemany(
                 "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)", rows
             )
+
+        # Убираем из сетки свободные часы старого расписания. Старые занятые
+        # слоты сохраняем, чтобы администратор мог завершить или освободить их.
+        placeholders = ", ".join("?" for _ in WORKING_HOURS)
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                f"""DELETE FROM slots
+                    WHERE booked_by IS NULL
+                      AND slot_time NOT IN ({placeholders})
+                      AND NOT EXISTS (
+                          SELECT 1 FROM bookings WHERE bookings.slot_id = slots.id
+                      )""",
+                WORKING_HOURS,
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
     finally:
         connection.close()
 
@@ -294,18 +313,22 @@ def get_month_counts(year: int, month: int) -> dict[date, tuple[int, int]]:
                 "INSERT OR IGNORE INTO slots(slot_date, slot_time) VALUES (?, ?)",
                 new_slots,
             )
+        placeholders = ", ".join("?" for _ in WORKING_HOURS)
         rows = connection.execute(
-            """SELECT slot_date, COUNT(*) AS total,
+            f"""SELECT slot_date, COUNT(*) AS total,
                       SUM(CASE WHEN booked_by IS NULL AND
                           (slot_date > ? OR (slot_date = ? AND slot_time > ?))
                           THEN 1 ELSE 0 END) AS free
-               FROM slots WHERE slot_date BETWEEN ? AND ? GROUP BY slot_date""",
+               FROM slots
+               WHERE slot_date BETWEEN ? AND ? AND slot_time IN ({placeholders})
+               GROUP BY slot_date""",
             (
                 date.today().isoformat(),
                 date.today().isoformat(),
                 datetime.now().strftime("%H:%M"),
                 date(year, month, 1).isoformat(),
                 date(year, month, last_day).isoformat(),
+                *WORKING_HOURS,
             ),
         ).fetchall()
         return {
@@ -699,11 +722,14 @@ def book_entire_day(
     """Бронирует весь день только если каждый его слот ещё свободен."""
     connection = connect_db()
     client_name = " ".join(part for part in (first_name, last_name) if part).strip() or None
+    placeholders = ", ".join("?" for _ in WORKING_HOURS)
     try:
         connection.execute("BEGIN IMMEDIATE")
         slots = connection.execute(
-            "SELECT id, slot_time, booked_by FROM slots WHERE slot_date = ? ORDER BY slot_time",
-            (day.isoformat(),),
+            f"""SELECT id, slot_time, booked_by FROM slots
+                WHERE slot_date = ? AND slot_time IN ({placeholders})
+                ORDER BY slot_time""",
+            (day.isoformat(), *WORKING_HOURS),
         ).fetchall()
         if not slots or any(
             slot["booked_by"] is not None or not is_booking_time_open(day, slot["slot_time"])
@@ -713,10 +739,11 @@ def book_entire_day(
             return 0
 
         connection.execute(
-            """UPDATE slots
+            f"""UPDATE slots
                SET booked_by = ?, booked_name = ?, booked_username = ?, description = ?
-               WHERE slot_date = ? AND booked_by IS NULL""",
-            (user_id, client_name, username, description, day.isoformat()),
+               WHERE slot_date = ? AND booked_by IS NULL
+                 AND slot_time IN ({placeholders})""",
+            (user_id, client_name, username, description, day.isoformat(), *WORKING_HOURS),
         )
         connection.executemany(
             "INSERT INTO bookings(slot_id, user_id) VALUES (?, ?)",
@@ -882,7 +909,7 @@ def main_reply_keyboard(is_admin: bool) -> ReplyKeyboardMarkup:
 def slots_keyboard(day: date) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     current_row: list[InlineKeyboardButton] = []
-    day_slots = get_day_slots(day)
+    day_slots = [slot for slot in get_day_slots(day) if slot["slot_time"] in WORKING_HOURS]
     for slot in day_slots:
         slot_time = slot["slot_time"]
         slot_free = slot["booked_by"] is None
@@ -1991,6 +2018,7 @@ async def day_handler(callback: CallbackQuery) -> None:
         await callback.answer("Эту дату выбрать нельзя.", show_alert=True)
         return
     slots = await asyncio.to_thread(get_day_slots, selected)
+    slots = [slot for slot in slots if slot["slot_time"] in WORKING_HOURS]
     if not any(
         slot["booked_by"] is None and is_booking_time_open(selected, slot["slot_time"])
         for slot in slots
@@ -2076,6 +2104,7 @@ async def book_day_handler(callback: CallbackQuery) -> None:
         await callback.answer("Эту дату уже нельзя забронировать.", show_alert=True)
         return
     slots = await asyncio.to_thread(get_day_slots, selected)
+    slots = [slot for slot in slots if slot["slot_time"] in WORKING_HOURS]
     if not slots or any(
         slot["booked_by"] is not None or not is_booking_time_open(selected, slot["slot_time"])
         for slot in slots
