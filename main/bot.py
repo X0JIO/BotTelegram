@@ -48,7 +48,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 DB_PATH = Path(os.getenv("DB_PATH", "data/bookings.sqlite3"))
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip() or "https://bot-1794061166-8774-xojio.bothost.tech/"
 WEBAPP_HOST = os.getenv("WEBAPP_HOST", "0.0.0.0").strip() or "0.0.0.0"
-WEBAPP_PORT = int(os.getenv("PORT") or os.getenv("WEBAPP_PORT", "8080"))
+WEBAPP_PORT = int(os.getenv("PORT") or os.getenv("WEBAPP_PORT", "3000"))
 WEBAPP_DIR = Path(__file__).resolve().parent / "webapp"
 ADMIN_IDS = {
     int(value.strip())
