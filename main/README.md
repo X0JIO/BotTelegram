@@ -33,7 +33,7 @@ After `/start`, the persistent keyboard contains **🗓 Управление к�
 
 ### Mini App report
 
-The admin report opens a responsive Telegram Mini App with KPI cards, charts by day and time, date filters, search, booking details, and CSV export. `WEBAPP_URL` defaults to the Bothost URL; set it in `.env` only if the public address changes. Bothost requires the server to bind to `0.0.0.0` and the port supplied in `PORT`; locally it defaults to `3000`. The API verifies Telegram's signed `initData` and the administrator ID before returning booking details. If the public URL is not enabled in the hosting panel, configure the domain and port there to match `PORT`.
+The admin report opens a responsive Telegram Mini App with KPI cards, charts by day and time, date filters, search, booking details, and CSV export. `WEBAPP_URL` defaults to the Bothost URL; set it in `.env` only if the public address changes. Bothost requires the server to bind to `0.0.0.0` and the port configured in the hosting panel. `WEBAPP_PORT` takes precedence over the platform's `PORT`; locally it defaults to `3000`. The API verifies Telegram's signed `initData` and the administrator ID before returning booking details.
 
 ## Production notes
 
