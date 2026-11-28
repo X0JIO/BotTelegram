@@ -96,6 +96,9 @@
     .priority-value { color: #8b9690; font-size: 10px; text-align: right; }
     .stats-legend { margin-top: 12px; color: var(--muted); font-size: 10px; line-height: 1.5; }
     .bookings-head { align-items: center; margin-top: 28px; }
+    .booking-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .create-booking-button { min-height: 40px; padding: 0 13px; border: 0; border-radius: 13px; color: var(--green); background: var(--mint); font-size: 11px; font-weight: 740; cursor: pointer; white-space: nowrap; }
+    .create-booking-button:hover, .export-button:hover { filter: brightness(.98); }
     .bookings-tools { display: flex; align-items: center; gap: 9px; }
     .search { width: min(265px, 42vw); height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 13px; outline: none; color: var(--ink); background: var(--paper); font-size: 12px; }
     .search:focus { border-color: #8bad8b; box-shadow: 0 0 0 3px rgba(139,173,139,.15); }
@@ -147,7 +150,10 @@
     .edit-schedule-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .dialog-label textarea, .dialog-label select, .dialog-input { width: 100%; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
     .dialog-label textarea { min-height: 92px; resize: vertical; }
+    .create-all-day { display: flex; align-items: center; gap: 9px; min-height: 40px; color: var(--green); font-size: 12px; font-weight: 700; }
+    .create-all-day input { width: 18px; height: 18px; accent-color: var(--green); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .dialog-actions .export-button { width: auto; padding: 0 13px; }
     .client-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 11px; color: #346149; background: #eaf3e7; font-size: 11px; font-weight: 750; }
     .empty { padding: 34px 18px; border: 1px dashed #d7dfd8; border-radius: 20px; color: var(--muted); text-align: center; background: rgba(255,255,255,.6); }
     .empty-symbol { margin-bottom: 8px; color: #93b87e; font-size: 25px; }
@@ -171,10 +177,13 @@
       .period-tools { width: 100%; justify-items: stretch; }
       .range-switch { max-width: 100%; }
       .range-btn { padding: 8px 10px; }
-      .custom-range { justify-content: stretch; }
-      .date-field { flex: 1 1 120px; }
-      .date-field input { width: 100%; }
+      .custom-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 9px; }
+      .date-field { min-width: 0; }
+      .date-field input { width: 100%; min-width: 0; min-height: 42px; padding: 0 7px; font-size: 12px; }
+      #apply-range { grid-column: 1 / -1; width: 100%; min-height: 42px; }
+      .range-error { grid-column: 1 / -1; }
       .bookings-head { flex-direction: column; align-items: stretch; }
+      .booking-heading { justify-content: space-between; }
       .bookings-tools { width: 100%; }
       .search { flex: 1; width: 100%; min-width: 0; }
       .export-button { padding: 0 11px; }
@@ -249,7 +258,10 @@
       <div class="period-summary" id="period-summary" aria-live="polite"></div>
 
       <section class="section-row bookings-head">
-        <h2 class="section-title">Записи по дням</h2>
+        <div class="booking-heading">
+          <h2 class="section-title">Записи по дням</h2>
+          <button class="create-booking-button" id="create-booking-open" type="button">＋ Создать запись</button>
+        </div>
         <div class="bookings-tools">
           <input class="search" id="search" type="search" placeholder="Поиск: имя, описание, время…" aria-label="Поиск по записям">
           <button class="important-filter" id="important-filter" type="button" aria-pressed="false">⭐ Важные</button>
@@ -311,10 +323,33 @@
     </form>
   </dialog>
 
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <form class="dialog-body" id="create-form">
+      <h2 class="dialog-title" id="create-title">Новая запись</h2>
+      <p class="dialog-note">Запись появится в календаре сразу после сохранения.</p>
+      <div class="edit-schedule-fields">
+        <label class="dialog-label">Дата<input class="dialog-input" id="create-date" type="date" required></label>
+        <label class="dialog-label">Время<select class="dialog-input" id="create-time" required></select></label>
+      </div>
+      <label class="create-all-day"><input id="create-all-day" type="checkbox"> Забронировать весь день</label>
+      <p class="dialog-note" id="create-availability" role="status">Выберите дату, чтобы проверить свободное время.</p>
+      <label class="dialog-label">Имя клиента<input class="dialog-input" id="create-client-name" type="text" maxlength="100" autocomplete="name" required placeholder="Например, Анна"></label>
+      <label class="dialog-label">Telegram username <span class="dialog-note">необязательно</span><input class="dialog-input" id="create-client-username" type="text" maxlength="33" autocomplete="off" placeholder="@username"></label>
+      <label class="dialog-label">Описание<textarea id="create-description" maxlength="500" required placeholder="Услуга или детали записи"></textarea></label>
+      <label class="dialog-label">Важность
+        <select id="create-importance"><option>обычная</option><option>важная</option><option>срочная</option></select>
+      </label>
+      <div class="dialog-actions">
+        <button class="slot-action" id="create-cancel" type="button">Отмена</button>
+        <button class="export-button" id="create-submit" type="submit">Создать запись</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     (() => {
       const tg = window.Telegram?.WebApp;
-      const state = { data: null, range: "all", fromDate: "", toDate: "", search: "", importantOnly: false, shownDays: 30, editing: null };
+      const state = { data: null, range: "all", fromDate: "", toDate: "", search: "", importantOnly: false, shownDays: 30, editing: null, availabilityRequest: 0 };
       const $ = (selector) => document.querySelector(selector);
       const escapeCSV = (value) => {
         let text = value == null ? "" : String(value);
@@ -556,7 +591,7 @@
             const note = document.createElement("div"); note.className = "booking-slot-note"; note.textContent = item.description || (item.username ? `@${item.username}` : "Без описания");
             detail.append(name, note);
             const badges = document.createElement("div"); badges.className = "booking-slot-badges";
-            const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блок" : "Клиент";
+            const kind = document.createElement("span"); kind.className = `kind-badge${item.kind === "block" ? " block" : ""}`; kind.textContent = item.kind === "block" ? "Блок" : item.source === "miniapp" ? "Вручную" : "Клиент";
             const importance = document.createElement("span"); importance.className = `importance-badge ${item.importance}`; importance.textContent = item.importance;
             badges.append(kind, importance);
             if (item.past) { const past = document.createElement("span"); past.className = "past-badge"; past.textContent = "Прошло"; badges.append(past); }
@@ -624,9 +659,83 @@
         $("#edit-dialog").showModal();
       }
 
-      async function sendBookingAction(action, payload) {
+      function miniappApiPath(path) {
         const basePath = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
-        const response = await fetch(`${basePath}api/booking/${action}`, {
+        return `${basePath}api/${path}`;
+      }
+
+      async function loadCreateAvailability(resetAllDay = false) {
+        const requestId = ++state.availabilityRequest;
+        const selectedDate = $("#create-date").value;
+        const timeSelect = $("#create-time");
+        const allDayCheckbox = $("#create-all-day");
+        const submit = $("#create-submit");
+        const availabilityNote = $("#create-availability");
+        if (resetAllDay) allDayCheckbox.checked = false;
+        timeSelect.replaceChildren(new Option("Проверяем свободные часы…", ""));
+        timeSelect.disabled = true;
+        submit.disabled = true;
+        availabilityNote.textContent = "Проверяем свободное время…";
+        if (!selectedDate) return;
+
+        try {
+          const response = await fetch(`${miniappApiPath("booking/availability")}?date=${encodeURIComponent(selectedDate)}`, {
+            headers: { "X-Telegram-Init-Data": tg?.initData || "" }, cache: "no-store"
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Не удалось проверить свободное время.");
+          if (requestId !== state.availabilityRequest) return;
+
+          timeSelect.replaceChildren();
+          let firstAvailable = "";
+          let availableCount = 0;
+          result.slots.forEach((slot) => {
+            const option = new Option(
+              `${slot.available ? "🕒" : "🔒"} ${slot.time} · ${slot.available ? "свободно" : "занято"}`,
+              slot.time,
+              false,
+              false
+            );
+            option.disabled = !slot.available;
+            timeSelect.add(option);
+            if (slot.available) { availableCount += 1; firstAvailable ||= slot.time; }
+          });
+          if (firstAvailable) timeSelect.value = firstAvailable;
+          else timeSelect.add(new Option("Свободных часов нет", ""));
+          allDayCheckbox.disabled = !result.all_day_available;
+          if (!result.all_day_available) allDayCheckbox.checked = false;
+          timeSelect.disabled = allDayCheckbox.checked || !firstAvailable;
+          submit.disabled = allDayCheckbox.checked ? !result.all_day_available : !firstAvailable;
+          availabilityNote.textContent = result.all_day_available
+            ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Можно забронировать весь день.`
+            : availableCount
+              ? `Свободно ${availableCount} ${plural(availableCount, ["час", "часа", "часов"])}. Весь день уже нельзя забронировать целиком.`
+              : "На эту дату свободного времени нет.";
+        } catch (error) {
+          if (requestId !== state.availabilityRequest) return;
+          timeSelect.replaceChildren(new Option("Не удалось загрузить часы", ""));
+          availabilityNote.textContent = error.message;
+          allDayCheckbox.disabled = true;
+          submit.disabled = true;
+        }
+      }
+
+      function openCreateDialog() {
+        const today = isoDate(new Date());
+        $("#create-date").min = today;
+        $("#create-date").value = today;
+        $("#create-time").replaceChildren();
+        $("#create-client-name").value = "";
+        $("#create-client-username").value = "";
+        $("#create-description").value = "";
+        $("#create-importance").value = "обычная";
+        $("#create-all-day").checked = false;
+        $("#create-dialog").showModal();
+        loadCreateAvailability(true);
+      }
+
+      async function sendBookingAction(action, payload) {
+        const response = await fetch(miniappApiPath(`booking/${action}`), {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": tg?.initData || "" },
           body: JSON.stringify(payload), cache: "no-store"
@@ -664,7 +773,7 @@
         const bookings = filteredBookings();
         const rows = [["Дата", "День недели", "Время", "Тип", "Важность", "Описание", "Имя клиента", "Username", "Telegram ID", "Дата записи"]];
         bookings.forEach((item) => rows.push([
-          item.date, item.weekday, item.time, item.kind === "block" ? "Блокировка администратора" : "Бронь клиента",
+          item.date, item.weekday, item.time, item.kind === "block" ? "Блокировка администратора" : item.source === "miniapp" ? "Запись создана администратором" : "Бронь клиента",
           item.importance, item.description, item.client, item.username, item.user_id || "", item.booked_at
         ]));
         const csv = "\uFEFF" + rows.map((row) => row.map(escapeCSV).join(";")).join("\r\n");
@@ -686,6 +795,53 @@
         render();
       });
       $("#edit-cancel").addEventListener("click", () => $("#edit-dialog").close());
+      $("#create-booking-open").addEventListener("click", openCreateDialog);
+      $("#create-cancel").addEventListener("click", () => $("#create-dialog").close());
+      $("#create-date").addEventListener("change", () => loadCreateAvailability(true));
+      $("#create-all-day").addEventListener("change", () => {
+        const allDay = $("#create-all-day").checked;
+        $("#create-time").disabled = allDay;
+        $("#create-submit").disabled = allDay ? $("#create-all-day").disabled : !$("#create-time").value;
+      });
+      $("#create-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const submit = $("#create-submit");
+        submit.disabled = true;
+        try {
+          await sendBookingAction("create", {
+            date: $("#create-date").value,
+            time: $("#create-time").value,
+            all_day: $("#create-all-day").checked,
+            client_name: $("#create-client-name").value.trim(),
+            client_username: $("#create-client-username").value.trim(),
+            description: $("#create-description").value.trim(),
+            importance: $("#create-importance").value
+          });
+          $("#create-dialog").close();
+          state.range = "all";
+          state.fromDate = "";
+          state.toDate = "";
+          state.search = "";
+          state.importantOnly = false;
+          $("#search").value = "";
+          $("#important-filter").classList.remove("active");
+          $("#important-filter").setAttribute("aria-pressed", "false");
+          document.querySelectorAll(".range-btn").forEach((button) => {
+            button.classList.toggle("active", button.dataset.range === "all");
+            button.setAttribute("aria-expanded", "false");
+          });
+          $("#custom-range").hidden = true;
+          await load();
+          notify("Запись создана и добавлена в сводку.");
+        } catch (error) {
+          notify(error.message);
+          if (error.message.includes("уже есть запись") || error.message.includes("недоступно")) {
+            await loadCreateAvailability();
+          }
+        } finally { submit.disabled = false; }
+      });
       $("#edit-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         if (!state.editing) return;
